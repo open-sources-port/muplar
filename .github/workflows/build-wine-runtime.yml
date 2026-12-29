@@ -62,10 +62,20 @@ jobs:
           prefix="$HOMEBREW_X86_PREFIX"
           # The runner extracts and installs files without sudo. Create writable
           # Homebrew directories before extraction, leaving /usr/local itself alone.
-          sudo install -d -m 0755 -o "$(id -un)" -g admin \
-            "$prefix"/{Homebrew,Cellar,Caskroom,Frameworks,bin,etc,include,lib,opt,sbin,share,var} \
-            "$prefix"/share/{zsh,zsh/site-functions,man,info,doc,aclocal} \
+          brew_dirs=(
+            "$prefix"/{Homebrew,Cellar,Caskroom,Frameworks,bin,etc,include,lib,opt,sbin,share,var}
+            "$prefix"/share/{zsh,zsh/site-functions,man,info,doc,aclocal}
+            # Existing section directories can be root-owned even when man/ is writable.
+            "$prefix"/share/man/man{1..9}
             "$prefix"/var/{homebrew,homebrew/linked,homebrew/locks}
+          )
+          sudo install -d -m 0755 -o "$(id -un)" -g admin "${brew_dirs[@]}"
+          for dir in "${brew_dirs[@]}"; do
+            if [[ ! -w "$dir" ]]; then
+              echo "::error::Homebrew directory is not writable: $dir"
+              exit 1
+            fi
+          done
 
           if [ ! -x "$prefix/bin/brew" ]; then
             echo "Installing x86_64 Homebrew into $prefix"
