@@ -69,7 +69,7 @@ jobs:
 
           if [ ! -x "$prefix/bin/brew" ]; then
             echo "Installing x86_64 Homebrew into $prefix"
-            curl -fsSL https://github.com/Homebrew/brew/tarball/master | \
+            curl -fsSL https://github.com/Homebrew/brew/tarball/main | \
               tar xz --strip-components 1 -C "$prefix/Homebrew"
             ln -sf "$prefix/Homebrew/bin/brew" "$prefix/bin/brew"
           fi
