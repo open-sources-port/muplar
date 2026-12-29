@@ -20,7 +20,7 @@ target_include_directories(muplar_runtime_android
         ${CMAKE_SOURCE_DIR}/platform/commons/runtime
     PRIVATE
         ${CMAKE_SOURCE_DIR}/third_party/elfuse/src
-        ${CMAKE_SOURCE_DIR}/third_party/elfuse/build
+        ${ELFUSE_BUILD_DIR}
 )
 
 # ── Link dependencies ─────────────────────────────────────────────────────────

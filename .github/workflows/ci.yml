@@ -37,6 +37,11 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y clang-format cppcheck shellcheck
 
+      - name: Test runtime resolver
+        run: |
+          python3 -B tools/test_runtimes.py
+          python3 -B tools/test_runtime_pr.py
+
       - name: Trailing Newline Check
         run: |
           set -euo pipefail
@@ -99,86 +104,38 @@ jobs:
       - name: Checkout source
         uses: actions/checkout@v4
         with:
-          submodules: recursive
-          fetch-depth: 0
-
-      - name: Make SSH-style submodule URLs work without SSH keys
-        run: |
-          git config --global url."https://github.com/".insteadOf "git@github.com:"
-          git submodule sync --recursive
-          git submodule update --init --recursive --depth 1
+          fetch-depth: 1
 
       - name: Install build dependencies
         run: |
-          brew install cmake ninja pkg-config meson rust \
+          brew install ccache cmake ninja pkg-config \
             bison flex freetype libpng zlib bzip2 sdl2 gnutls \
             pixman libxkbcommon openssl@3 lz4 zstd llvm sevenzip
           echo "/opt/homebrew/opt/bison/bin" >> "$GITHUB_PATH"
           echo "/opt/homebrew/opt/flex/bin" >> "$GITHUB_PATH"
+
+      - name: Install Android NDK for guest libraries
+        run: brew install --cask android-ndk
 
       - name: Install binutils
         run: |
           brew install aarch64-elf-binutils binutils
           echo "$(brew --prefix binutils)/bin" >> "$GITHUB_PATH"
 
-      - name: Ensure Xcode Metal compiler is available
-        run: |
-          if ! xcrun metal --version; then
-            xcodebuild -downloadComponent MetalToolchain
-            xcrun --no-cache metal --version
-          fi
-
       - name: Install Rosetta for x86_64 Windows compatibility build
         run: |
           sudo softwareupdate --install-rosetta --agree-to-license || true
           arch -x86_64 /usr/bin/true
 
-      - name: Download prebuilt Wine runtime
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          ROOT_DIR="$(pwd)"
-          mkdir -p .wine-runtime build
-          gh release download wine-runtime-001 \
-            --pattern "muplar-wine-runtime-macos-arm64-x86_64.tar.gz" \
-            --dir .wine-runtime \
-            --clobber
-          tar -xzf .wine-runtime/muplar-wine-runtime-macos-arm64-x86_64.tar.gz -C "${ROOT_DIR}/build"
-          test -x "${ROOT_DIR}/build/wine-prefix/bin/wine"
-
-      - name: Download prebuilt JDK runtime
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          ROOT_DIR="$(pwd)"
-          JDK_OUT_DIR="${ROOT_DIR}/third_party/jdk-bin"
-          mkdir -p .jdk-runtime build
-          gh release download jdk-runtime-21-001 \
-            --pattern "muplar-jdk-runtime-macos-arm64-x86_64.tar.gz" \
-            --dir .jdk-runtime \
-            --clobber
-          tar -xzf .jdk-runtime/muplar-jdk-runtime-macos-arm64-x86_64.tar.gz -C "${ROOT_DIR}"
-          chmod -R +x "${JDK_OUT_DIR}"
-          test -d "${JDK_OUT_DIR}"
+      - name: Prepare dependencies and configure build
+        uses: ./.github/actions/prepare-runtimes
+        with:
+          native-cache: 'true'
 
       - name: Fetch Launcher3 APK fixture
         run: |
           set -euo pipefail
           zsh platform/android-aarch64/compat/launcher3/fetch-official-apk.sh
-
-      - name: Configure CMake
-        run: |
-          set -euo pipefail
-          chmod +x tools/configure-build.sh
-          sh tools/configure-build.sh
-
-      - name: Build elfuse
-        run: ninja -C build elfuse_external -v
-
-      - name: Build Wawona
-        run: ninja -C build muplar_wayland_external -v
 
       - name: Build Muplar app bundle
         run: cmake --build build
@@ -187,3 +144,10 @@ jobs:
         run: |
           test -d "build/bin/Muplar Instance Manager.app"
           test -x "build/bin/Muplar Instance Manager.app/Contents/MacOS/Muplar Instance Manager"
+
+      - name: Save native source builds for subsequent runs
+        run: |
+          for name in angle elfuse wayland; do
+            python3 tools/runtimes.py cache "$name"
+          done
+          ccache --show-stats

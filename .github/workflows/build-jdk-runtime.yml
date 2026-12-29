@@ -4,9 +4,13 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "JDK runtime version label"
+        description: 'Package version, e.g. 1.0.0'
         required: true
-        default: "jdk-runtime-latest"
+        type: string
+      create_pr:
+        description: Open a lockfile PR after publication
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -32,34 +36,34 @@ jobs:
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
-        with:
-          submodules: recursive
-          fetch-depth: 0
 
-      - name: Make SSH-style submodule URLs work without SSH keys
+      - name: Validate package version
+        env:
+          VERSION: ${{ inputs.version }}
         run: |
-          git config --global url."https://github.com/".insteadOf "git@github.com:"
-          git submodule sync --recursive
-          git submodule update --init --recursive --depth 1
+          tag=$(python3 tools/runtimes.py tag jdk --version "$VERSION")
+          echo "TAG=$tag" >> "$GITHUB_ENV"
 
       - name: Prepare JDK runtime
         run: |
           tools/setup-jdk.sh --arch aarch64 --jdk-version 21
+          for tool in java javac jar; do
+            "third_party/jdk-bin/macos-aarch64/bin/$tool" --version
+          done
 
       - name: Archive jdk runtime
         run: |
           set -euo pipefail
 
-          ROOT_DIR="${GITHUB_WORKSPACE:-$(pwd)}"
           JDK_OUT_BIN_DIR="third_party/jdk-bin"
 
           mkdir -p dist
 
           tar -czf dist/muplar-jdk-runtime-macos-arm64-x86_64.tar.gz \
-            ${JDK_OUT_BIN_DIR}
+            "${JDK_OUT_BIN_DIR}"
 
-          shasum -a 256 dist/muplar-jdk-runtime-macos-arm64-x86_64.tar.gz \
-            > dist/muplar-jdk-runtime-macos-arm64-x86_64.tar.gz.sha256
+          cd dist
+          shasum -a 256 muplar-jdk-runtime-macos-arm64-x86_64.tar.gz > muplar-jdk-runtime-macos-arm64-x86_64.tar.gz.sha256
 
       - name: Upload workflow artifact
         uses: actions/upload-artifact@v4
@@ -71,25 +75,23 @@ jobs:
           retention-days: 30
           if-no-files-found: error
 
-      - name: Create or update JDK runtime release
+      - name: Publish versioned runtime
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          set -euo pipefail
+          gh release create "$TAG" dist/*.tar.gz dist/*.sha256 \
+            --target "$GITHUB_SHA" --title "Muplar $TAG" \
+            --notes "Prebuilt JDK 21 for macOS from $GITHUB_SHA." \
+            --prerelease --latest=false
 
-          TAG="${{ inputs.version }}"
-
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" \
-              dist/muplar-jdk-runtime-macos-arm64-x86_64.tar.gz \
-              dist/muplar-jdk-runtime-macos-arm64-x86_64.tar.gz.sha256 \
-              --clobber
-          else
-            gh release create "$TAG" \
-              dist/muplar-jdk-runtime-macos-arm64-x86_64.tar.gz \
-              dist/muplar-jdk-runtime-macos-arm64-x86_64.tar.gz.sha256 \
-              --title "Muplar JDK runtime" \
-              --notes "Prebuilt JDK runtime for Muplar macOS Apple Silicon release builds." \
-              --prerelease \
-              --latest=false
-          fi
+  lockfile:
+    needs: build-jdk-runtime
+    if: inputs.create_pr
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    uses: ./.github/workflows/runtime-lock-pr.yml
+    with:
+      component: jdk
+      version: ${{ inputs.version }}

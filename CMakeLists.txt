@@ -18,92 +18,45 @@ set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wno-c++11-narrowing")
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 set(CMAKE_VERBOSE_MAKEFILE ON)
 
+include(cmake/Runtimes.cmake)
+
 # ANGLE uses GN to generate its own incremental Ninja build.
 set(ANGLE_LIB_DIR "${CMAKE_BINARY_DIR}/bin/angle")
 set(ANGLE_LIBRARIES "${ANGLE_LIB_DIR}/libEGL.dylib" "${ANGLE_LIB_DIR}/libGLESv2.dylib")
-add_custom_target(angle_external
-    COMMAND "${CMAKE_SOURCE_DIR}/tools/build-angle.sh" "${ANGLE_LIB_DIR}"
-    BYPRODUCTS ${ANGLE_LIBRARIES}
-    COMMENT "Building ANGLE for Metal"
-    USES_TERMINAL
-    VERBATIM
-)
+if(PREBUILT_ANGLE)
+    set(ANGLE_INCLUDE_DIR "${PREBUILT_ANGLE}/include")
+    add_custom_target(angle_external
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${ANGLE_LIB_DIR}"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${PREBUILT_ANGLE}/lib/libEGL.dylib" "${PREBUILT_ANGLE}/lib/libGLESv2.dylib"
+            "${ANGLE_LIB_DIR}"
+        BYPRODUCTS ${ANGLE_LIBRARIES}
+        VERBATIM)
+else()
+    set(ANGLE_INCLUDE_DIR "${CMAKE_SOURCE_DIR}/third_party/angle/include")
+    add_custom_target(angle_external
+        COMMAND "${CMAKE_SOURCE_DIR}/tools/build-angle.sh" "${ANGLE_LIB_DIR}"
+        BYPRODUCTS ${ANGLE_LIBRARIES}
+        COMMENT "Building ANGLE for Metal"
+        USES_TERMINAL
+        VERBATIM
+    )
+endif()
 add_library(muplar_angle INTERFACE)
 add_dependencies(muplar_angle angle_external)
-target_include_directories(muplar_angle INTERFACE "${CMAKE_SOURCE_DIR}/third_party/angle/include")
+target_include_directories(muplar_angle INTERFACE "${ANGLE_INCLUDE_DIR}")
 target_link_libraries(muplar_angle INTERFACE ${ANGLE_LIBRARIES})
 
 # Build elfuse via its own Makefile.
 include(ExternalProject)
 set(ELFUSE_SRC_DIR    ${CMAKE_SOURCE_DIR}/third_party/elfuse)
-set(ELFUSE_BUILD_DIR  ${ELFUSE_SRC_DIR}/build)
-set(ELFUSE_STATIC_LIB ${CMAKE_BINARY_DIR}/libelfuse.a)
-
-# --- Write a build script so we avoid ALL CMake shell-escaping issues ---
-# cmake -P runs this directly; no shell quoting involved.
-set(ELFUSE_BUILD_SCRIPT ${CMAKE_BINARY_DIR}/build_elfuse.cmake)
-file(WRITE ${ELFUSE_BUILD_SCRIPT}
-"# Build elfuse via its Makefile and produce libelfuse.a
-set(ELFUSE_SRC_DIR  \"${ELFUSE_SRC_DIR}\")
-set(ELFUSE_BUILD_DIR \"${ELFUSE_BUILD_DIR}\")
-set(ELFUSE_STATIC_LIB \"${ELFUSE_STATIC_LIB}\")
-set(CMAKE_C_COMPILER \"${CMAKE_C_COMPILER}\")
-set(CMAKE_AR \"${CMAKE_AR}\")
-
-# Step 1: run elfuse's Makefile with explicit target 'elfuse'
-message(STATUS \"build_elfuse: running make elfuse ...\")
-execute_process(
-    COMMAND make elfuse \"CC=${CMAKE_C_COMPILER}\" SIGN_IDENTITY=-
-    WORKING_DIRECTORY \${ELFUSE_SRC_DIR}
-    RESULT_VARIABLE RC
-)
-if(NOT RC EQUAL 0)
-    message(FATAL_ERROR \"build_elfuse: make elfuse failed (exit \${RC})\")
+if(PREBUILT_ELFUSE)
+    set(ELFUSE_BUILD_DIR "${PREBUILT_ELFUSE}/include")
+    set(ELFUSE_STATIC_LIB "${PREBUILT_ELFUSE}/lib/libelfuse.a")
+    add_custom_target(elfuse_external)
+else()
+    include(cmake/Elfuse.cmake)
 endif()
-
-# Step 2: collect .o files (exclude main.o — has a main() that conflicts)
-file(GLOB_RECURSE ALL_OBJECTS \"\${ELFUSE_BUILD_DIR}/*.o\")
-set(ELFUSE_OBJECTS \"\")
-foreach(OBJ \${ALL_OBJECTS})
-    if(NOT OBJ MATCHES \".*/main\\\\.o$\")
-        list(APPEND ELFUSE_OBJECTS \"\${OBJ}\")
-    endif()
-endforeach()
-
-if(NOT ELFUSE_OBJECTS)
-    message(FATAL_ERROR
-        \"build_elfuse: no .o files found under \${ELFUSE_BUILD_DIR}. \"
-        \"Did make elfuse succeed?\")
-endif()
-
-# Step 3: create the static library
-file(REMOVE \"\${ELFUSE_STATIC_LIB}\")
-execute_process(
-    COMMAND \"\${CMAKE_AR}\" rcs \"\${ELFUSE_STATIC_LIB}\" \${ELFUSE_OBJECTS}
-    RESULT_VARIABLE RC
-)
-if(NOT RC EQUAL 0)
-    message(FATAL_ERROR \"build_elfuse: ar rcs failed (exit \${RC})\")
-endif()
-message(STATUS \"build_elfuse: created \${ELFUSE_STATIC_LIB}\")
-"
-)
-
-# ExternalProject just invokes our cmake -P script.
-# No shell, no escaping, no pipes.
-ExternalProject_Add(elfuse_external
-    SOURCE_DIR      ${ELFUSE_SRC_DIR}
-    CONFIGURE_COMMAND ""
-    BUILD_COMMAND   ${CMAKE_COMMAND} -P ${ELFUSE_BUILD_SCRIPT}
-    INSTALL_COMMAND ""
-    BUILD_IN_SOURCE 0
-    BUILD_ALWAYS    TRUE
-    BUILD_BYPRODUCTS
-        ${ELFUSE_BUILD_DIR}/shim_blob.h
-        ${ELFUSE_BUILD_DIR}/version.h
-        ${ELFUSE_BUILD_DIR}/dispatch.h
-        ${ELFUSE_STATIC_LIB}
-)
 
 # Custom target other targets can depend on
 add_custom_target(elfuse_lib DEPENDS elfuse_external)
@@ -117,65 +70,15 @@ set_target_properties(elfuse PROPERTIES
 add_dependencies(elfuse elfuse_lib)
 
 # =========================================
-# Wine: always built via autoconf
+# Wine and DXMT are distributed together.
 # =========================================
-set(WINE_SRC_DIR    ${CMAKE_SOURCE_DIR}/third_party/wine)
-set(WINE_BUILD_DIR  ${CMAKE_BINARY_DIR}/wine-build)
-set(WINE_PREFIX_DIR ${CMAKE_BINARY_DIR}/wine-prefix)
-
-set(WINE_BUILD_SHELL ${CMAKE_SOURCE_DIR}/tools/build-wine-x86_64.sh)
-
-ExternalProject_Add(wine_external
-    DOWNLOAD_COMMAND ""
-    SOURCE_DIR      ${WINE_BUILD_DIR}
-    CONFIGURE_COMMAND ""
-    BUILD_COMMAND   sh ${WINE_BUILD_SHELL}
-    INSTALL_COMMAND ""
-    BUILD_IN_SOURCE 0
-    USES_TERMINAL_BUILD YES
-    BINARY_DIR      ${WINE_BUILD_DIR}
-    BUILD_BYPRODUCTS
-        ${WINE_PREFIX_DIR}/bin/wine
-        ${WINE_PREFIX_DIR}/lib/libwine.dylib
-)
-
-add_custom_target(wine_lib DEPENDS wine_external)
-
-# =========================================
-# DXMT: install prebuilt binary into Wine
-# =========================================
-set(DXMT_INSTALL_SHELL ${CMAKE_SOURCE_DIR}/tools/build-dxmt-x86_64.sh)
-
-if(APPLE)
-    set(BREW_LLVM_PATH "/usr/local/opt/llvm@15")
+if(PREBUILT_WINE)
+    set(WINE_PREFIX_DIR "${PREBUILT_WINE}/wine-prefix")
+    add_custom_target(wine_lib)
+    add_custom_target(dxmt_lib)
 else()
-    set(BREW_LLVM_PATH "/usr/lib/llvm")
+    include(cmake/Wine.cmake)
 endif()
-
-ExternalProject_Add(dxmt_external
-    DOWNLOAD_COMMAND ""
-    SOURCE_DIR      ${CMAKE_SOURCE_DIR}/third_party/dxmt
-    CONFIGURE_COMMAND ""
-    BUILD_COMMAND   ${CMAKE_COMMAND} -E env
-                    DXMT_SRC_DIR=${CMAKE_SOURCE_DIR}/third_party/dxmt
-                    DXMT_BUILD_DIR=${CMAKE_BINARY_DIR}/dxmt-build
-                    WINE_INSTALL_PATH=${WINE_PREFIX_DIR}
-                    LLVM_PATH=${BREW_LLVM_PATH}
-                    sh ${DXMT_INSTALL_SHELL}
-    INSTALL_COMMAND ""
-    BUILD_IN_SOURCE 0
-    USES_TERMINAL_BUILD YES
-    DEPENDS         wine_lib
-    BUILD_BYPRODUCTS
-        ${WINE_PREFIX_DIR}/lib/wine/x86_64-unix/winemetal.so
-        ${WINE_PREFIX_DIR}/lib/wine/x86_64-windows/winemetal.dll
-        ${WINE_PREFIX_DIR}/lib/wine/x86_64-windows/d3d11.dll
-        ${WINE_PREFIX_DIR}/lib/wine/x86_64-windows/dxgi.dll
-)
-
-add_custom_target(dxmt_lib DEPENDS dxmt_external)
-
-
 
 # =========================================
 # Linux Bootstrap: pre-downloaded Ubuntu Base rootfs
@@ -199,19 +102,25 @@ endif()
 # =========================================
 # Muplar Wayland: Wayland compositor
 # =========================================
-set(MUPLAR_WAYLAND_BUILD_SHELL ${CMAKE_SOURCE_DIR}/tools/build-muplar-wayland.sh)
-ExternalProject_Add(muplar_wayland_external
-    DOWNLOAD_COMMAND ""
-    SOURCE_DIR      ${CMAKE_SOURCE_DIR}/third_party/muplar-wayland
-    CONFIGURE_COMMAND ""
-    BUILD_COMMAND   sh ${MUPLAR_WAYLAND_BUILD_SHELL}
-    INSTALL_COMMAND ""
-    BUILD_IN_SOURCE 0
-    USES_TERMINAL_BUILD YES
-    BINARY_DIR      ${CMAKE_BINARY_DIR}
-    BUILD_BYPRODUCTS
-        ${CMAKE_SOURCE_DIR}/third_party/muplar-wayland/target/release/libmuplar_wayland.a
-)
+if(PREBUILT_WAYLAND)
+    set(WAYLAND_STATIC_LIB "${PREBUILT_WAYLAND}/lib/libmuplar_wayland.a")
+    add_custom_target(muplar_wayland_external)
+else()
+    set(WAYLAND_STATIC_LIB "${CMAKE_SOURCE_DIR}/third_party/muplar-wayland/target/release/libmuplar_wayland.a")
+    set(MUPLAR_WAYLAND_BUILD_SHELL ${CMAKE_SOURCE_DIR}/tools/build-muplar-wayland.sh)
+    ExternalProject_Add(muplar_wayland_external
+        DOWNLOAD_COMMAND ""
+        SOURCE_DIR      ${CMAKE_SOURCE_DIR}/third_party/muplar-wayland
+        CONFIGURE_COMMAND ""
+        BUILD_COMMAND   sh ${MUPLAR_WAYLAND_BUILD_SHELL}
+        INSTALL_COMMAND ""
+        BUILD_IN_SOURCE 0
+        USES_TERMINAL_BUILD YES
+        BINARY_DIR      ${CMAKE_BINARY_DIR}
+        BUILD_BYPRODUCTS
+            ${WAYLAND_STATIC_LIB}
+    )
+endif()
 
 add_custom_target(muplar_wayland_bin DEPENDS muplar_wayland_external)
 
@@ -228,7 +137,7 @@ ExternalProject_Add(egl_gles_stubs_external
     DOWNLOAD_COMMAND ""
     SOURCE_DIR      ${CMAKE_SOURCE_DIR}/tools/guest-egl-gles-stubs
     CONFIGURE_COMMAND ""
-    BUILD_COMMAND   sh ${STUBS_BUILD_SHELL}
+    BUILD_COMMAND   ${CMAKE_COMMAND} -E env "MUPLAR_BUILD_DIR=${CMAKE_BINARY_DIR}" sh ${STUBS_BUILD_SHELL}
     INSTALL_COMMAND ""
     BUILD_IN_SOURCE 0
     USES_TERMINAL_BUILD YES
@@ -268,7 +177,14 @@ if(APPLE)
         set(JDK_BIN_ARCH "macos-x86_64")
     endif()
 
-    set(JDK_BIN_DIR     ${CMAKE_SOURCE_DIR}/third_party/jdk-bin/${JDK_BIN_ARCH})
+    if(PREBUILT_JDK)
+        set(JDK_BIN_DIR "${PREBUILT_JDK}/third_party/jdk-bin/${JDK_BIN_ARCH}")
+    else()
+        set(JDK_BIN_DIR "${CMAKE_SOURCE_DIR}/third_party/jdk-bin/${JDK_BIN_ARCH}")
+    endif()
+    if(NOT PREBUILT_JDK AND NOT EXISTS "${JDK_BIN_DIR}/bin/javac" AND DEFINED ENV{JAVA_HOME})
+        set(JDK_BIN_DIR "$ENV{JAVA_HOME}")
+    endif()
     set(JDK_JAVA        ${JDK_BIN_DIR}/bin/java)
     set(JDK_JAVAC       ${JDK_BIN_DIR}/bin/javac)
     set(JDK_JAR         ${JDK_BIN_DIR}/bin/jar)

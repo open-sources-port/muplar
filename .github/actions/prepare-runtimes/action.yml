@@ -1,0 +1,93 @@
+name: Prepare Muplar dependencies
+description: Restore pinned archives and reuse native builds in CI
+inputs:
+  native-cache:
+    description: Allow CI reuse of unpinned source builds
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - name: Fetch bridge and elfuse sources
+      shell: bash
+      run: |
+        git -c url."https://github.com/".insteadOf=git@github.com: \
+          submodule update --init --depth 1 -- third_party/elfuse third_party/muplar-wayland
+
+    - name: Compute dependency keys
+      id: keys
+      shell: bash
+      run: |
+        set -euo pipefail
+        for name in jdk angle elfuse wayland; do
+          key=$(python3 tools/runtimes.py key "$name")
+          echo "$name=$key" >> "$GITHUB_OUTPUT"
+        done
+        echo "sdk=$(xcrun --show-sdk-version)-$(xcodebuild -version | tail -1 | awk '{print $NF}')" >> "$GITHUB_OUTPUT"
+
+    - uses: actions/setup-java@v4
+      if: steps.keys.outputs.jdk == 'local'
+      with:
+        distribution: temurin
+        java-version: '21'
+
+    - uses: actions/cache@v4
+      with:
+        path: build/runtime-cache
+        key: packages-${{ runner.arch }}-${{ hashFiles('runtimes.lock.json') }}
+        restore-keys: packages-${{ runner.arch }}-
+
+    - uses: actions/cache@v4
+      if: inputs.native-cache == 'true'
+      with:
+        path: build/native-cache/angle
+        key: angle-v1-${{ runner.arch }}-${{ steps.keys.outputs.sdk }}-${{ steps.keys.outputs.angle }}
+
+    - uses: actions/cache@v4
+      if: inputs.native-cache == 'true'
+      with:
+        path: build/native-cache/elfuse
+        key: elfuse-v1-${{ runner.arch }}-${{ steps.keys.outputs.sdk }}-${{ steps.keys.outputs.elfuse }}
+
+    - uses: actions/cache@v4
+      if: inputs.native-cache == 'true'
+      with:
+        path: build/native-cache/wayland
+        key: wayland-v1-${{ runner.arch }}-${{ steps.keys.outputs.sdk }}-${{ steps.keys.outputs.wayland }}
+
+    - uses: actions/cache@v4
+      if: inputs.native-cache == 'true'
+      with:
+        path: build/ccache
+        key: ccache-${{ runner.arch }}-${{ steps.keys.outputs.sdk }}-${{ github.sha }}
+        restore-keys: ccache-${{ runner.arch }}-${{ steps.keys.outputs.sdk }}-
+
+    - name: Install tools for native cache misses
+      shell: bash
+      run: |
+        if [[ ! -d build/native-cache/angle ]] && jq -e '.runtimes.angle == null' runtimes.lock.json >/dev/null; then
+          if ! xcrun metal --version; then
+            xcodebuild -downloadComponent MetalToolchain
+            xcrun --no-cache metal --version
+          fi
+        fi
+        if [[ ! -d build/native-cache/wayland ]] && jq -e '.runtimes.wayland == null' runtimes.lock.json >/dev/null; then
+          brew install meson rust
+        fi
+
+    - name: Configure build
+      shell: bash
+      env:
+        USE_CACHE: ${{ inputs.native-cache }}
+      run: |
+        args=(-DMUPLAR_USE_PREBUILT=ON)
+        if [[ "$USE_CACHE" == true ]]; then
+          echo "CCACHE_DIR=$GITHUB_WORKSPACE/build/ccache" >> "$GITHUB_ENV"
+          echo "CCACHE_MAXSIZE=300M" >> "$GITHUB_ENV"
+          args+=(-DMUPLAR_USE_NATIVE_CACHE=ON)
+          for language in C CXX OBJC OBJCXX; do
+            args+=("-DCMAKE_${language}_COMPILER_LAUNCHER=ccache")
+          done
+        fi
+        sh tools/configure-build.sh "${args[@]}"
+        # Several consumers include the generated headers during compilation.
+        cmake --build build --target elfuse_external

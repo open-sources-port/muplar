@@ -115,6 +115,6 @@ mkdir -p "$DIST_DIR"
   cd "$STAGE"
   ditto -c -k --sequesterRsrc --keepParent "$APP_NAME.app" "$ZIP_PATH"
 )
-shasum -a 256 "$ZIP_PATH" > "$SHA_PATH"
+(cd "$DIST_DIR" && shasum -a 256 "${ZIP_PATH##*/}") > "$SHA_PATH"
 
 printf '\nCreated release package:\n  %s\n  %s\n' "$ZIP_PATH" "$SHA_PATH"

@@ -31,6 +31,16 @@ Muplar development currently depends on the following tools and libraries:
 | Xcode Command Line Tools | macOS compiler and development utilities |
 | ANGLE | Builds EGL and GLES from source for the Metal backend |
 
+### Using prebuilt libraries on Apple Silicon
+
+After [one-time setup](docs/runtime-packages.md#local-build), run
+`./tools/build-and-run-instance-manager.sh` to build and launch or
+`./tools/build-all-local-only.sh` to build without launching. Both reuse cached
+libraries by default. Run either with `--help` for cleanup and source options.
+
+See [Runtime packages](docs/runtime-packages.md) for per-library source
+overrides, cache behavior and instructions for publishing a new version.
+
 ### Building ANGLE on Apple Silicon
 
 Install full Xcode and make sure `xcrun metal --version` works. If the Metal

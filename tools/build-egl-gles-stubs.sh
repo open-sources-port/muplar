@@ -2,7 +2,7 @@
 set -e
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-BUILD_DIR="${ROOT_DIR}/build"
+BUILD_DIR="${MUPLAR_BUILD_DIR:-${ROOT_DIR}/build}"
 STUBS_DIR="${ROOT_DIR}/tools/guest-egl-gles-stubs"
 OUTPUT_DIR="${BUILD_DIR}/bin"
 DRIVER_SYSROOT=""

@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "runtimes": {
+    "angle": null,
+    "elfuse": null,
+    "wayland": null,
+    "wine": {
+      "tag": "wine-runtime-001",
+      "asset": "muplar-wine-runtime-macos-arm64-x86_64.tar.gz",
+      "sha256": "902dddae4aa7b25d87c0879ad2c94c3576d44bc8babd9e05a31ddd3e6d82e0ba"
+    },
+    "jdk": null
+  }
+}

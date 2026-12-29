@@ -1,0 +1,101 @@
+name: Build native macOS runtime
+on:
+  workflow_dispatch:
+    inputs:
+      component:
+        description: Native library
+        type: choice
+        options: [angle, elfuse, wayland]
+        required: true
+      version:
+        description: 'Package version, e.g. 1.0.0'
+        required: true
+        type: string
+      publish:
+        description: Publish a versioned GitHub pre-release
+        type: boolean
+        default: false
+      create_pr:
+        description: Open a lockfile PR after publication
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: native-${{ inputs.component }}-${{ inputs.version }}
+  cancel-in-progress: false
+
+jobs:
+  package:
+    runs-on: macos-15
+    env:
+      COMPONENT: ${{ inputs.component }}
+      VERSION: ${{ inputs.version }}
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Select dependency
+        run: |
+          tag=$(python3 tools/runtimes.py tag "$COMPONENT" --version "$VERSION")
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+          case "$COMPONENT" in
+            angle) echo "TARGET=angle_external" ;;
+            elfuse) echo "TARGET=elfuse_external" ;;
+            wayland) echo "TARGET=muplar_wayland_external" ;;
+            *) exit 1 ;;
+          esac >> "$GITHUB_ENV"
+
+      - name: Configure source build
+        run: |
+          git -c url."https://github.com/".insteadOf=git@github.com: \
+            submodule update --init --depth 1 -- third_party/elfuse third_party/muplar-wayland
+          brew install cmake ninja pkg-config
+          case "$COMPONENT" in
+            angle)
+              if ! xcrun metal --version; then
+                xcodebuild -downloadComponent MetalToolchain
+                xcrun --no-cache metal --version
+              fi ;;
+            elfuse)
+              brew install aarch64-elf-binutils binutils llvm
+              echo "/opt/homebrew/opt/binutils/bin" >> "$GITHUB_PATH"
+              echo "/opt/homebrew/opt/llvm/bin" >> "$GITHUB_PATH" ;;
+            wayland) brew install rust meson pixman libxkbcommon openssl@3 lz4 zstd ;;
+          esac
+          sh tools/configure-build.sh -DMUPLAR_USE_PREBUILT=OFF
+
+      - name: Build and package
+        run: |
+          cmake --build build --target "$TARGET"
+          python3 tools/runtimes.py package "$COMPONENT" --tag "$TAG"
+          cat "dist/$COMPONENT.lock.json" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.TAG }}
+          path: dist/*
+          if-no-files-found: error
+
+      - name: Publish pre-release
+        if: inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$TAG" dist/*.tar.gz dist/*.sha256 dist/*.lock.json \
+            --target "$GITHUB_SHA" --title "Muplar $TAG" \
+            --notes "Prebuilt macOS arm64 library from $GITHUB_SHA." \
+            --prerelease --latest=false
+
+  lockfile:
+    needs: package
+    if: inputs.publish && inputs.create_pr
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    uses: ./.github/workflows/runtime-lock-pr.yml
+    with:
+      component: ${{ inputs.component }}
+      version: ${{ inputs.version }}

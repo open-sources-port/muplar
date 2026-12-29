@@ -17,7 +17,7 @@ target_include_directories(muplar_runtime_platform
         ${CMAKE_CURRENT_SOURCE_DIR}
     PRIVATE
         ${CMAKE_SOURCE_DIR}/third_party/elfuse/src
-        ${CMAKE_SOURCE_DIR}/third_party/elfuse/build
+        ${ELFUSE_BUILD_DIR}
 )
 
 target_link_libraries(muplar_runtime_platform

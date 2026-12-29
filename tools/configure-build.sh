@@ -1,4 +1,5 @@
 #!/bin/zsh
+set -e
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 CMAKE_BIN="${CMAKE_BIN:-cmake}"
@@ -34,5 +35,5 @@ SYSROOT_TMP="$ROOT_DIR/build/sysroot/data/local/tmp"
 SYSROOT_LIB="$ROOT_DIR/build/sysroot/system/lib64"
 
 echo "Configuring source code..."
-"$CMAKE_BIN" -S "$ROOT_DIR" -B "$ROOT_DIR/build" -G Ninja -DCMAKE_MAKE_PROGRAM="$NINJA_BIN"
+"$CMAKE_BIN" -S "$ROOT_DIR" -B "$ROOT_DIR/build" -G Ninja -DCMAKE_MAKE_PROGRAM="$NINJA_BIN" "$@"
 echo "Configuring source code done."

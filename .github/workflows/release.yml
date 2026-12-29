@@ -7,14 +7,8 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Release version/name, for example v0.1.0-dev"
+        description: "Application tag, e.g. v0.2.0-dev.1"
         required: true
-        default: "v0.1.0-dev"
-      prerelease:
-        description: "Mark GitHub release as prerelease"
-        required: true
-        default: "true"
-        type: boolean
 
 permissions:
   contents: write
@@ -46,28 +40,26 @@ jobs:
       - name: Checkout source
         uses: actions/checkout@v4
         with:
-          submodules: recursive
-          fetch-depth: 0
+          fetch-depth: 1
 
-      - name: Make SSH-style submodule URLs work without SSH keys
-        run: |
-          git config --global url."https://github.com/".insteadOf "git@github.com:"
-          git submodule sync --recursive
-          git submodule update --init --recursive --depth 1
+      - name: Validate application version
+        env:
+          VERSION: ${{ inputs.version || github.ref_name }}
+        run: '[[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-(dev|alpha|beta|rc)(\.[0-9]+)?)?$ ]]'
 
       - name: Install build dependencies
         run: |
-          brew install cmake ninja pkg-config meson rust \
+          brew install cmake ninja pkg-config \
             bison flex freetype libpng zlib bzip2 sdl2 gnutls \
             pixman libxkbcommon openssl@3 lz4 zstd llvm sevenzip
 
           export PATH="/opt/homebrew/opt/llvm/bin:/opt/homebrew/opt/bison/bin:/opt/homebrew/opt/flex/bin:$PATH"
 
-          echo "/opt/homebrew/opt/llvm/bin" >> "$GITHUB_PATH"
-          echo "/opt/homebrew/opt/bison/bin" >> "$GITHUB_PATH"
-          echo "/opt/homebrew/opt/flex/bin" >> "$GITHUB_PATH"
-
-          echo "/opt/homebrew/opt/llvm/bin" >> "$GITHUB_PATH"
+          {
+            echo "/opt/homebrew/opt/llvm/bin"
+            echo "/opt/homebrew/opt/bison/bin"
+            echo "/opt/homebrew/opt/flex/bin"
+          } >> "$GITHUB_PATH"
           which llvm-objcopy
           llvm-objcopy --version
 
@@ -92,118 +84,18 @@ jobs:
           brew install binutils
           echo "$(brew --prefix binutils)/bin" >> "$GITHUB_PATH"
 
-      - name: Ensure Xcode Metal compiler is available
-        run: |
-          if ! xcrun metal --version; then
-            xcodebuild -downloadComponent MetalToolchain
-            xcrun --no-cache metal --version
-          fi
-
       - name: Install Rosetta for x86_64 Windows compatibility build
         run: |
           sudo softwareupdate --install-rosetta --agree-to-license || true
           arch -x86_64 /usr/bin/true
 
-      - name: Download prebuilt Wine runtime
-        env:
-          GH_TOKEN: ${{ github.token }}
-          WINE_RUNTIME_VERSION: ${{ github.event.inputs.wine_runtime_version || '001' }}
-          WINE_RUNTIME_PREFIX: ${{ github.event.inputs.wine_runtime_prefix || 'wine-runtime-' }}
-        run: |
-          set -euo pipefail
-          ROOT_DIR="${GITHUB_WORKSPACE:-$(pwd)}"
-          mkdir -p .wine-runtime build
-
-          gh release download ${WINE_RUNTIME_PREFIX}${WINE_RUNTIME_VERSION} \
-            --pattern "muplar-wine-runtime-macos-arm64-x86_64.tar.gz" \
-            --dir .wine-runtime \
-            --clobber
-
-          tar -xzf .wine-runtime/muplar-wine-runtime-macos-arm64-x86_64.tar.gz \
-            -C ${ROOT_DIR}/build
-
-          test -x ${ROOT_DIR}/build/wine-prefix/bin/wine || {
-            echo "ERROR: prebuilt Wine runtime was not restored."
-            exit 1
-          }
-
-          test -f ${ROOT_DIR}/build/wine-prefix/lib/wine/x86_64-unix/winemetal.so || {
-            echo "ERROR: prebuilt DXMT runtime was not restored."
-            exit 1
-          }
-
-      - name: Download prebuilt JDK runtime
-        env:
-          GH_TOKEN: ${{ github.token }}
-          JDK_RUNTIME_VERSION: ${{ github.event.inputs.jdk_runtime_version || '001' }}
-          JDK_RUNTIME_PREFIX: ${{ github.event.inputs.jdk_runtime_prefix || 'jdk-runtime' }}
-          JDK_VERSION: ${{ github.event.inputs.jdk_version || '21' }}
-        run: |
-          set -euo pipefail
-          umask 022
-          ROOT_DIR="${GITHUB_WORKSPACE:-$(pwd)}"
-          JDK_OUT_DIR="${ROOT_DIR}/third_party/jdk-bin"
-
-          normalize_tree_permissions() {
-              local path="$1"
-
-              [ -e "$path" ] || return 0
-
-              # macOS-specific cleanup. Ignore errors on Linux or unsupported files.
-              chmod -RN "$path" 2>/dev/null || true
-              chflags -R nouchg "$path" 2>/dev/null || true
-              xattr -cr "$path" 2>/dev/null || true
-
-              # Make the tree readable/traversable by the signing step.
-              chmod -R u+rwX,go+rX "$path"
-
-              # Keep directories traversable and files readable.
-              find "$path" -type d -exec chmod 755 {} +
-              find "$path" -type f -exec chmod u+rw,go+r {} +
-          }
-          mkdir -p .jdk-runtime build
-
-          gh release download ${JDK_RUNTIME_PREFIX}-${JDK_VERSION}-${JDK_RUNTIME_VERSION} \
-            --pattern "muplar-jdk-runtime-macos-arm64-x86_64.tar.gz" \
-            --dir .jdk-runtime \
-            --clobber
-
-          echo "[setup-jdk] Extracting..."
-          tar -xzvf .jdk-runtime/muplar-jdk-runtime-macos-arm64-x86_64.tar.gz -C ${ROOT_DIR}
-
-          echo "[setup-jdk] normalizing JDK permissions..."
-          normalize_tree_permissions "${JDK_OUT_DIR}"
-          if [ -f "$JDK_OUT_DIR/lib/server/classes.jsa" ]; then
-              echo "[setup-jdk] classes.jsa permissions:"
-              ls -lOe "$JDK_OUT_DIR/lib/server/classes.jsa"
-          fi
-
-          test -x ${JDK_OUT_DIR} || {
-            echo "ERROR: prebuilt JDK runtime was not restored."
-            exit 1
-          }
+      - name: Prepare dependencies and configure build
+        uses: ./.github/actions/prepare-runtimes
 
       - name: Fetch Launcher3 APK fixture
         run: |
           set -euo pipefail
           zsh platform/android-aarch64/compat/launcher3/fetch-official-apk.sh
-
-      - name: Configure CMake
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          ROOT_DIR="${GITHUB_WORKSPACE:-$(pwd)}"
-          echo "Configuring source code..."
-          SCRIPT=$ROOT_DIR/tools/configure-build.sh
-          chmod +x ${SCRIPT}
-          sh $SCRIPT
-
-      - name: Build elfuse
-        run: ninja -C build elfuse_external -v
-
-      - name: Build Wawona
-        run: ninja -C build muplar_wayland_external -v
 
       - name: Build Muplar app bundle
         shell: bash
@@ -225,8 +117,9 @@ jobs:
           ls -la "${ROOT_DIR}/build/bin/Muplar Instance Manager.app/Contents/MacOS"
 
       - name: Package release zip
+        env:
+          VERSION: ${{ inputs.version || github.ref_name }}
         run: |
-          VERSION="${{ github.event.inputs.version || github.ref_name }}"
           tools/package-release-macos.sh "$VERSION"
 
       - name: Upload workflow artifact
@@ -264,42 +157,14 @@ jobs:
           set -euo pipefail
           ls -lh dist
 
-      - name: Create or update GitHub release
+      - name: Publish GitHub release
         shell: bash
+        env:
+          VERSION: ${{ inputs.version || github.ref_name }}
         run: |
           set -euo pipefail
-
-          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
-            VERSION="${{ github.event.inputs.version }}"
-            PRERELEASE="${{ github.event.inputs.prerelease }}"
-          else
-            VERSION="${GITHUB_REF_NAME}"
-            PRERELEASE="false"
+          args=(--title "Muplar $VERSION" --target "$GITHUB_SHA" --generate-notes)
+          if [[ "$VERSION" == *-* ]]; then
+            args+=(--prerelease --latest=false)
           fi
-
-          if [ -z "$VERSION" ]; then
-            echo "ERROR: VERSION is empty"
-            echo "GITHUB_EVENT_NAME=${GITHUB_EVENT_NAME}"
-            echo "GITHUB_REF_NAME=${GITHUB_REF_NAME:-}"
-            exit 1
-          fi
-
-          args=(
-            --title "Muplar ${VERSION}"
-            --notes "Automated Muplar macOS Apple Silicon build."
-          )
-
-          if [ "$PRERELEASE" = "true" ]; then
-            args+=(--prerelease)
-          fi
-
-          if [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; then
-            args+=(--target "$GITHUB_SHA")
-          fi
-
-          if gh release view "$VERSION" >/dev/null 2>&1; then
-            echo "Release ${VERSION} already exists. Uploading assets with --clobber."
-            gh release upload "$VERSION" dist/*.zip dist/*.sha256 --clobber
-          else
-            gh release create "$VERSION" dist/*.zip dist/*.sha256 "${args[@]}"
-          fi
+          gh release create "$VERSION" dist/*.zip dist/*.sha256 "${args[@]}"

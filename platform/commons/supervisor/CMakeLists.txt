@@ -88,7 +88,7 @@ if(APPLE)
 
     target_link_libraries(muplar_wayland_bridge
         PUBLIC
-            "${WAWONA_DIR}/target/release/libmuplar_wayland.a"
+            "${WAYLAND_STATIC_LIB}"
             pixman-1
             xkbcommon
             ssl

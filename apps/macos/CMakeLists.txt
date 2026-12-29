@@ -4,10 +4,14 @@ enable_language(OBJC)
 set(APP_BUNDLE_NAME "Muplar Instance Manager")
 set(APP_BUNDLE "${CMAKE_BINARY_DIR}/bin/${APP_BUNDLE_NAME}.app")
 set(APP_CONTENTS "${APP_BUNDLE}/Contents")
-set(WINE_PREFIX_DIR "${CMAKE_BINARY_DIR}/wine-prefix")
 set(BUILTIN_ANDROID_DIR "${CMAKE_BINARY_DIR}/builtin-android")
 file(GLOB_RECURSE ANDROID_BOOTSTRAP_JAVA CONFIGURE_DEPENDS
     "${CMAKE_SOURCE_DIR}/platform/android-aarch64/java-bootstrap/*.java")
+
+# Isolated verification builds should not update the developer's running prefixes.
+if(NOT CMAKE_BINARY_DIR STREQUAL "${CMAKE_SOURCE_DIR}/build")
+    set(ANDROID_SYNC_ARGS --no-sync)
+endif()
 
 add_custom_command(
     OUTPUT
@@ -18,12 +22,12 @@ add_custom_command(
     COMMAND ${CMAKE_COMMAND} -E env
         "JAVA_HOME=${JDK_BIN_DIR}" "JAVAC=${JDK_JAVAC}" "JAR=${JDK_JAR}"
         zsh "${CMAKE_SOURCE_DIR}/tools/build-art-bootstrap-jar.sh"
-            --sysroot "${CMAKE_BINARY_DIR}/sysroot"
+            --sysroot "${CMAKE_BINARY_DIR}/sysroot" ${ANDROID_SYNC_ARGS}
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${CMAKE_BINARY_DIR}/sysroot/data/local/tmp/muplar/art/muplar-art-bootstrap.jar"
         "${BUILTIN_ANDROID_DIR}/muplar-art-bootstrap.jar"
     COMMAND zsh "${CMAKE_SOURCE_DIR}/tools/build-android-art-shim.sh"
-        --output "${CMAKE_BINARY_DIR}/sysroot/data/local/tmp/muplar/art/libmuplar_android_art_shim.so"
+        --output "${CMAKE_BINARY_DIR}/sysroot/data/local/tmp/muplar/art/libmuplar_android_art_shim.so" ${ANDROID_SYNC_ARGS}
     COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "${CMAKE_BINARY_DIR}/sysroot/data/local/tmp/muplar/art/libmuplar_android_art_shim.so"
         "${BUILTIN_ANDROID_DIR}/libmuplar_android_art_shim.so"
@@ -327,7 +331,7 @@ add_custom_target(populate_manager_bundle ALL
                  break; \
              fi; \
          done; \
-         if [ -d '${WINE_PREFIX_DIR}/lib/wine/x86_64-unix' ] && [ -n \"\$ft_lib\" ]; then \
+         if [ -z '${PREBUILT_WINE}' ] && [ -d '${WINE_PREFIX_DIR}/lib/wine/x86_64-unix' ] && [ -n \"\$ft_lib\" ]; then \
              rm -f '${WINE_PREFIX_DIR}/lib/wine/x86_64-unix/libfreetype.6.dylib' '${WINE_PREFIX_DIR}/lib/wine/x86_64-unix/libfreetype.dylib' '${WINE_PREFIX_DIR}/lib/wine/x86_64-unix/libpng16.16.dylib'; \
              cp -f \"\$ft_lib\" '${WINE_PREFIX_DIR}/lib/wine/x86_64-unix/libfreetype.6.dylib'; \
              cp -f \"\$png_lib\" '${WINE_PREFIX_DIR}/lib/wine/x86_64-unix/libpng16.16.dylib'; \
@@ -348,7 +352,7 @@ add_custom_target(populate_manager_bundle ALL
                  break; \
              fi; \
          done; \
-         if [ -n \"\$ft_lib\" ]; then \
+         if [ -n \"\$ft_lib\" ] && lipo -verify_arch x86_64 \"\$ft_lib\" && lipo -verify_arch x86_64 \"\$png_lib\"; then \
              rm -f '${APP_CONTENTS}/Frameworks/wine/lib/wine/x86_64-unix/libfreetype.6.dylib' '${APP_CONTENTS}/Frameworks/wine/lib/wine/x86_64-unix/libfreetype.dylib' '${APP_CONTENTS}/Frameworks/wine/lib/wine/x86_64-unix/libpng16.16.dylib'; \
              cp -f \"\$ft_lib\" '${APP_CONTENTS}/Frameworks/wine/lib/wine/x86_64-unix/libfreetype.6.dylib'; \
              cp -f \"\$png_lib\" '${APP_CONTENTS}/Frameworks/wine/lib/wine/x86_64-unix/libpng16.16.dylib'; \

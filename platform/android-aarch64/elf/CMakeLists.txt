@@ -17,7 +17,7 @@ target_include_directories(muplar_runtime_elf
         ${CMAKE_SOURCE_DIR}/platform/android-aarch64/elf
     PRIVATE
         ${CMAKE_SOURCE_DIR}/third_party/elfuse/src
-        ${CMAKE_SOURCE_DIR}/third_party/elfuse/build
+        ${ELFUSE_BUILD_DIR}
         ${CMAKE_SOURCE_DIR}/platform/commons/memory
         ${CMAKE_SOURCE_DIR}/platform/android-commons
         ${CMAKE_SOURCE_DIR}/platform/android-aarch64/jni

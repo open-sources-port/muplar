@@ -8,5 +8,8 @@
         "*.c": "c",
         "*.cpp": "cpp",
         "*.hpp": "cpp"
-    }
+    },
+    "git.autoRepositoryDetection": false,
+    "git.detectSubmodules": false,
+    "git.ignoreSubmodules": false
 }

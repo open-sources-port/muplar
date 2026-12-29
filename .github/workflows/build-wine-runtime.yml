@@ -4,9 +4,13 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Wine runtime version label"
+        description: 'Package version, e.g. 1.0.0'
         required: true
-        default: "wine-runtime-latest"
+        type: string
+      create_pr:
+        description: Open a lockfile PR after publication
+        type: boolean
+        default: true
 
 permissions:
   contents: write
@@ -32,15 +36,18 @@ jobs:
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
-        with:
-          submodules: recursive
-          fetch-depth: 0
 
-      - name: Make SSH-style submodule URLs work without SSH keys
+      - name: Validate package version
+        env:
+          VERSION: ${{ inputs.version }}
         run: |
-          git config --global url."https://github.com/".insteadOf "git@github.com:"
-          git submodule sync --recursive
-          git submodule update --init --recursive --depth 1
+          tag=$(python3 tools/runtimes.py tag wine --version "$VERSION")
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+
+      - name: Fetch Wine and DXMT sources
+        run: |
+          git -c url."https://github.com/".insteadOf=git@github.com: \
+            submodule update --init --recursive --depth 1 -- third_party/wine third_party/dxmt third_party/elfuse third_party/muplar-wayland
 
       - name: Install Rosetta for x86_64 Windows compatibility build
         run: |
@@ -112,7 +119,7 @@ jobs:
           do
             if [ -L "/usr/local/bin/$f" ]; then
               target="$(readlink "/usr/local/bin/$f" || true)"
-              if echo "$target" | grep -q "/Library/Frameworks/Python.framework/Versions/3.14"; then
+              if [[ "$target" == *"/Library/Frameworks/Python.framework/Versions/3.14"* ]]; then
                 echo "Removing conflicting Python.framework symlink: /usr/local/bin/$f -> $target"
                 rm -f "/usr/local/bin/$f"
               fi
@@ -181,8 +188,7 @@ jobs:
           ROOT_DIR="${GITHUB_WORKSPACE:-$(pwd)}"
           echo "Configuring source code..."
           SCRIPT=$ROOT_DIR/tools/configure-build.sh
-          chmod +x ${SCRIPT}
-          zsh $SCRIPT
+          zsh "$SCRIPT"
 
       - name: Build Wine
         shell: bash
@@ -263,12 +269,12 @@ jobs:
 
           mkdir -p dist
 
-          tar -C ${ROOT_DIR}/build \
+          tar -C "${ROOT_DIR}/build" \
             -czf dist/muplar-wine-runtime-macos-arm64-x86_64.tar.gz \
             wine-prefix
 
-          shasum -a 256 dist/muplar-wine-runtime-macos-arm64-x86_64.tar.gz \
-            > dist/muplar-wine-runtime-macos-arm64-x86_64.tar.gz.sha256
+          cd dist
+          shasum -a 256 muplar-wine-runtime-macos-arm64-x86_64.tar.gz > muplar-wine-runtime-macos-arm64-x86_64.tar.gz.sha256
 
       - name: Upload workflow artifact
         uses: actions/upload-artifact@v4
@@ -280,25 +286,23 @@ jobs:
           retention-days: 30
           if-no-files-found: error
 
-      - name: Create or update Wine runtime release
+      - name: Publish versioned runtime
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          set -euo pipefail
+          gh release create "$TAG" dist/*.tar.gz dist/*.sha256 \
+            --target "$GITHUB_SHA" --title "Muplar $TAG" \
+            --notes "Prebuilt macOS runtime from $GITHUB_SHA." \
+            --prerelease --latest=false
 
-          TAG="${{ inputs.version }}"
-
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" \
-              dist/muplar-wine-runtime-macos-arm64-x86_64.tar.gz \
-              dist/muplar-wine-runtime-macos-arm64-x86_64.tar.gz.sha256 \
-              --clobber
-          else
-            gh release create "$TAG" \
-              dist/muplar-wine-runtime-macos-arm64-x86_64.tar.gz \
-              dist/muplar-wine-runtime-macos-arm64-x86_64.tar.gz.sha256 \
-              --title "Muplar Wine runtime" \
-              --notes "Prebuilt Wine/DXMT runtime for Muplar macOS Apple Silicon release builds." \
-              --prerelease \
-              --latest=false
-          fi
+  lockfile:
+    needs: build-wine-runtime
+    if: inputs.create_pr
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    uses: ./.github/workflows/runtime-lock-pr.yml
+    with:
+      component: wine
+      version: ${{ inputs.version }}

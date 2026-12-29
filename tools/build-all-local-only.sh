@@ -1,312 +1,85 @@
 #!/bin/zsh
+set -eu
+
+usage() {
+    cat <<'HELP'
+Usage: tools/build-all-local-only.sh [--clean | --clean-all] [--from-source | --build-angle]
+
+Default: incremental build with pinned packages and cached native libraries.
+  --clean        Remove application outputs and CMake state, keeping dependencies.
+  --clean-all    Also remove downloaded and compiled dependency caches.
+  --from-source  Use source targets for all native libraries and the local JDK.
+  --build-angle  Build ANGLE from source and reuse the other dependencies.
+  -h, --help     Show this help without building or launching.
+HELP
+}
+
+clean=
+prebuilt=ON
+angle=OFF
+for arg in "$@"; do
+    case "$arg" in
+        --clean|--clean-all)
+            if [ -n "$clean" ] && [ "$clean" != "$arg" ]; then
+                echo "Choose either --clean or --clean-all." >&2
+                exit 2
+            fi
+            clean=$arg ;;
+        --from-source) prebuilt=OFF ;;
+        --build-angle) angle=ON ;;
+        -h|--help) usage; exit 0 ;;
+        *) echo "Unknown option: $arg" >&2; usage >&2; exit 2 ;;
+    esac
+done
+if [ "$prebuilt" = OFF ] && [ "$angle" = ON ]; then
+    echo "--from-source already builds ANGLE. Choose one source mode." >&2
+    exit 2
+fi
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$ROOT_DIR"
+export ANDROID_NDK_HOME="${ANDROID_NDK_HOME:-/opt/homebrew/share/android-ndk}"
 CMAKE_BIN="${CMAKE_BIN:-cmake}"
-
-NDK_SYSROOT=$NDK_PREBUILT/sysroot
-SYSROOT_TMP="$ROOT_DIR/build/sysroot/data/local/tmp"
-SYSROOT_LIB="$ROOT_DIR/build/sysroot/system/lib64"
-
-echo "ROOT [${ROOT_DIR}]"
-echo "ANDROID SDK [${ANDROID_NDK_HOME}]"
-SCRIPT=$ROOT_DIR/tools/clean-build.sh
-chmod +x ${SCRIPT}
-sh $SCRIPT
-
-echo "Configuring source code..."
-SCRIPT=$ROOT_DIR/tools/configure-build.sh
-chmod +x ${SCRIPT}
-sh $SCRIPT
-
-echo "Building the source code..."
-"$CMAKE_BIN" --build "$ROOT_DIR/build"
-returnCode=$?
-if [ "$returnCode" -ne 0 ]; then
-    echo "Building the source code error."
-  exit 1
+if ! command -v "$CMAKE_BIN" >/dev/null 2>&1; then
+    for candidate in /opt/homebrew/bin/cmake /Applications/CMake.app/Contents/bin/cmake; do
+        if [ -x "$candidate" ]; then
+            CMAKE_BIN=$candidate
+            break
+        fi
+    done
 fi
-echo "Building the source code done."
+export CMAKE_BIN
+command -v "$CMAKE_BIN" >/dev/null || { echo "CMake is required." >&2; exit 1; }
 
-echo "========================================="
-echo "Preparing Android ARM64 sysroot inputs..."
-"$ROOT_DIR/tools/prepare-android-sysroot.sh" \
-    --sysroot "$ROOT_DIR/build/sysroot" \
-    --no-android-root
-returnCode=$?
-if [ "$returnCode" -ne 0 ]; then
-    echo "Preparing Android ARM64 sysroot inputs error."
-  exit 1
+if [ -n "$clean" ]; then
+    tools/clean-build.sh "$clean"
 fi
-echo "Preparing Android ARM64 sysroot inputs done."
 
-echo "========================================="
-echo "Building basic test binary..."
-export scriptToRun=$ROOT_DIR/tests/assets/elf/compile-basic.sh
-chmod +x ${scriptToRun}
-sh ${scriptToRun}
-returnCode=$?
-if [ "$returnCode" -ne 0 ]; then
-    echo "Building basic test binary error."
-  exit 1
+# Explicitly reset the previous invocation's CMake switches.
+tools/configure-build.sh -DMUPLAR_USE_PREBUILT="$prebuilt" \
+    -DMUPLAR_USE_NATIVE_CACHE="$prebuilt" \
+    -DMUPLAR_BUILD_ANGLE_FROM_SOURCE="$angle" \
+    -DMUPLAR_BUILD_ELFUSE_FROM_SOURCE=OFF \
+    -DMUPLAR_BUILD_WAYLAND_FROM_SOURCE=OFF \
+    -DMUPLAR_BUILD_WINE_FROM_SOURCE=OFF \
+    -DMUPLAR_BUILD_JDK_FROM_SOURCE=OFF
+
+# Generate headers before parallel consumers start compiling.
+"$CMAKE_BIN" --build build --target elfuse_external
+"$CMAKE_BIN" --build build
+
+if [ "$prebuilt" = ON ]; then
+    for name in elfuse wayland angle; do
+        if [ "$name" = angle ] && [ "$angle" = ON ]; then
+            continue
+        fi
+        python3 tools/runtimes.py cache "$name"
+    done
 fi
-echo "Building basic test binary done."
 
-echo "========================================="
-echo "Building shared test binary..."
-export scriptToRun=$ROOT_DIR/tests/assets/elf/compile-shared-lib.sh
-chmod +x ${scriptToRun}
-sh ${scriptToRun}
-returnCode=$?
-if [ "$returnCode" -ne 0 ]; then
-    echo "Building shared test binary error."
-  exit 1
-fi
-echo "Building shared test binary done."
-
-echo "========================================="
-echo "Building APK launch-envelope test..."
-export scriptToRun=$ROOT_DIR/tests/assets/apk/create-native-activity-apk.sh
-sh ${scriptToRun}
-returnCode=$?
-if [ "$returnCode" -ne 0 ]; then
-    echo "Building APK launch-envelope test error."
-  exit 1
-fi
-echo "Building APK launch-envelope test done."
-
-echo "========================================="
-echo "Building APK dependency test..."
-export scriptToRun=$ROOT_DIR/tests/assets/apk/create-native-dependency-apk.sh
-sh ${scriptToRun}
-returnCode=$?
-if [ "$returnCode" -ne 0 ]; then
-    echo "Building APK dependency test error."
-  exit 1
-fi
-echo "Building APK dependency test done."
-
-echo "========================================="
-echo "Building APK JNI-only test..."
-export scriptToRun=$ROOT_DIR/tests/assets/apk/create-native-jni-only-apk.sh
-sh ${scriptToRun}
-returnCode=$?
-if [ "$returnCode" -ne 0 ]; then
-    echo "Building APK JNI-only test error."
-  exit 1
-fi
-echo "Building APK JNI-only test done."
-
-echo "========================================="
-echo "Building Java-only APK classification test..."
-export scriptToRun=$ROOT_DIR/tests/assets/apk/create-java-only-apk.sh
-sh ${scriptToRun}
-returnCode=$?
-if [ "$returnCode" -ne 0 ]; then
-    echo "Building Java-only APK classification test error."
-  exit 1
-fi
-echo "Building Java-only APK classification test done."
-
-echo "========================================="
-echo "Building tiny Java Activity APK test..."
-export scriptToRun=$ROOT_DIR/tests/assets/apk/create-tiny-java-activity-apk.sh
-sh ${scriptToRun}
-returnCode=$?
-if [ "$returnCode" -ne 0 ]; then
-    echo "Building tiny Java Activity APK test error."
-  exit 1
-fi
-echo "Building tiny Java Activity APK test done."
-
-echo "========================================="
-echo "Building Java ART bootstrap jar..."
-export scriptToRun=$ROOT_DIR/tools/build-art-bootstrap-jar.sh
-sh ${scriptToRun} --sysroot "$ROOT_DIR/build/sysroot"
-returnCode=$?
-if [ "$returnCode" -ne 0 ]; then
-    echo "Building Java ART bootstrap jar error."
-  exit 1
-fi
-echo "Building Java ART bootstrap jar done."
-
-echo "========================================="
-echo "Building APK unsupported import trap test..."
-export scriptToRun=$ROOT_DIR/tests/assets/apk/create-native-unsupported-import-apk.sh
-sh ${scriptToRun}
-returnCode=$?
-if [ "$returnCode" -ne 0 ]; then
-    echo "Building APK unsupported import trap test error."
-  exit 1
-fi
-echo "Building APK unsupported import trap test done."
-
-echo "========================================="
-echo "Building APK asset test..."
-export scriptToRun=$ROOT_DIR/tests/assets/apk/create-native-assets-apk.sh
-sh ${scriptToRun}
-returnCode=$?
-if [ "$returnCode" -ne 0 ]; then
-    echo "Building APK asset test error."
-  exit 1
-fi
-echo "Building APK asset test done."
-
-echo "========================================="
-echo "Building APK context test..."
-export scriptToRun=$ROOT_DIR/tests/assets/apk/create-native-context-apk.sh
-sh ${scriptToRun}
-returnCode=$?
-if [ "$returnCode" -ne 0 ]; then
-    echo "Building APK context test error."
-  exit 1
-fi
-echo "Building APK context test done."
-
-echo "========================================="
-echo "Building APK binder test..."
-export scriptToRun=$ROOT_DIR/tests/assets/apk/create-native-binder-apk.sh
-sh ${scriptToRun}
-returnCode=$?
-if [ "$returnCode" -ne 0 ]; then
-    echo "Building APK binder test error."
-  exit 1
-fi
-echo "Building APK binder test done."
-
-echo "========================================="
-echo "Building APK binder transaction test..."
-export scriptToRun=$ROOT_DIR/tests/assets/apk/create-native-binder-trans-apk.sh
-sh ${scriptToRun}
-returnCode=$?
-if [ "$returnCode" -ne 0 ]; then
-    echo "Building APK binder transaction test error."
-  exit 1
-fi
-echo "Building APK binder transaction test done."
-
-echo "========================================="
-echo "Building APK local binder test..."
-export scriptToRun=$ROOT_DIR/tests/assets/apk/create-native-binder-local-apk.sh
-sh ${scriptToRun}
-returnCode=$?
-if [ "$returnCode" -ne 0 ]; then
-    echo "Building APK local binder test error."
-  exit 1
-fi
-echo "Building APK local binder test done."
-
-echo "========================================="
-echo "Building APK binder string test..."
-export scriptToRun=$ROOT_DIR/tests/assets/apk/create-native-binder-string-apk.sh
-sh ${scriptToRun}
-returnCode=$?
-if [ "$returnCode" -ne 0 ]; then
-    echo "Building APK binder string test error."
-  exit 1
-fi
-echo "Building APK binder string test done."
-
-echo "========================================="
-echo "Building APK binder array test..."
-export scriptToRun=$ROOT_DIR/tests/assets/apk/create-native-binder-array-apk.sh
-sh ${scriptToRun}
-returnCode=$?
-if [ "$returnCode" -ne 0 ]; then
-    echo "Building APK binder array test error."
-  exit 1
-fi
-echo "Building APK binder array test done."
-
-echo "========================================="
-echo "Building APK binder parcelable test..."
-export scriptToRun=$ROOT_DIR/tests/assets/apk/create-native-binder-parcelable-apk.sh
-sh ${scriptToRun}
-returnCode=$?
-if [ "$returnCode" -ne 0 ]; then
-    echo "Building APK binder parcelable test error."
-  exit 1
-fi
-echo "Building APK binder parcelable test done."
-
-echo "========================================="
-echo "Building APK binder lifecycle test..."
-export scriptToRun=$ROOT_DIR/tests/assets/apk/create-native-binder-lifecycle-apk.sh
-sh ${scriptToRun}
-returnCode=$?
-if [ "$returnCode" -ne 0 ]; then
-    echo "Building APK binder lifecycle test error."
-  exit 1
-fi
-echo "Building APK binder lifecycle test done."
-
-echo "========================================="
-echo "Building APK binder driver test..."
-export scriptToRun=$ROOT_DIR/tests/assets/apk/create-native-binder-driver-apk.sh
-sh ${scriptToRun}
-returnCode=$?
-if [ "$returnCode" -ne 0 ]; then
-    echo "Building APK binder driver test error."
-  exit 1
-fi
-echo "Building APK binder driver test done."
-
-echo "========================================="
-echo "Building APK AIDL smoke test..."
-export scriptToRun=$ROOT_DIR/tests/assets/apk/create-native-aidl-smoke-apk.sh
-sh ${scriptToRun}
-returnCode=$?
-if [ "$returnCode" -ne 0 ]; then
-    echo "Building APK AIDL smoke test error."
-  exit 1
-fi
-echo "Building APK AIDL smoke test done."
-
-echo "========================================="
-echo "Building APK generated AIDL coverage test..."
-export scriptToRun=$ROOT_DIR/tests/assets/apk/create-native-aidl-generated-apk.sh
-sh ${scriptToRun}
-returnCode=$?
-if [ "$returnCode" -ne 0 ]; then
-    echo "Building APK generated AIDL coverage test error."
-  exit 1
-fi
-echo "Building APK generated AIDL coverage test done."
-
-echo "========================================="
-echo "Building APK binder weak/extension test..."
-export scriptToRun=$ROOT_DIR/tests/assets/apk/create-native-binder-weak-apk.sh
-sh ${scriptToRun}
-returnCode=$?
-if [ "$returnCode" -ne 0 ]; then
-    echo "Building APK binder weak/extension test error."
-  exit 1
-fi
-echo "Building APK binder weak/extension test done."
-
-echo "========================================="
-echo "Building APK real generated AIDL source test..."
-export scriptToRun=$ROOT_DIR/tests/assets/apk/create-native-aidl-real-source-apk.sh
-sh ${scriptToRun}
-returnCode=$?
-if [ "$returnCode" -ne 0 ]; then
-    echo "Building APK real generated AIDL source test error."
-  exit 1
-fi
-echo "Building APK real generated AIDL source test done."
-
-echo "========================================="
-echo "Running Muplar ELF loader..."
-echo "codesign -d --entitlements - $ROOT_DIR/build/bin/mup"
-cat > $ROOT_DIR/mup.entitlements << 'EOF'
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
-  "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-    <key>com.apple.security.hypervisor</key>
-    <true/>
-</dict>
-</plist>
-EOF
-codesign --entitlements mup.entitlements --force -s - $ROOT_DIR/build/bin/mup
-codesign -d --entitlements - $ROOT_DIR/build/bin/mup 2>&1  # verify it took
+# CMake already built the bootstrap jar in this sysroot.
+tools/prepare-android-sysroot.sh --sysroot "$ROOT_DIR/build/sysroot" \
+    --no-android-root --no-art-bootstrap
+tools/build-test-fixtures.sh
+codesign --entitlements mup.entitlements --force -s - build/bin/mup
+codesign -d --entitlements - build/bin/mup 2>&1

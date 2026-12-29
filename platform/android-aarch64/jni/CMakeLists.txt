@@ -16,7 +16,7 @@ target_include_directories(muplar_runtime_jni
         ${CMAKE_SOURCE_DIR}/platform/android-commons
         ${CMAKE_SOURCE_DIR}/third_party/elfuse/src
         # shim_blob.h / version.h / dispatch.h land here after elfuse make
-        ${CMAKE_SOURCE_DIR}/third_party/elfuse/build
+        ${ELFUSE_BUILD_DIR}
 )
 
 # ── Link dependencies ─────────────────────────────────────────────────────────
