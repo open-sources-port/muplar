@@ -46,7 +46,7 @@ jobs:
 
       - name: Prepare JDK runtime
         run: |
-          tools/setup-jdk.sh --arch aarch64 --jdk-version 21
+          tools/setup-jdk.sh --arch aarch64 --jdk-version 25
           for tool in java javac jar; do
             "third_party/jdk-bin/macos-aarch64/bin/$tool" --version
           done
