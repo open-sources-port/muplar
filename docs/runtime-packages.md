@@ -9,7 +9,7 @@ configuration.
 | Component | With a pin | With a null entry |
 | --- | --- | --- |
 | Wine + DXMT | Restore the combined Wine prefix | Configuration fails in prebuilt mode |
-| JDK 21 | Restore the build JDK | Use the local JDK or JAVA_HOME. CI installs Temurin 21 |
+| JDK | Restore the build JDK | Use the local JDK or JAVA_HOME. CI installs Temurin 21 |
 | ANGLE | Restore both dylibs and public headers | Build with GN and Ninja |
 | elfuse | Restore libelfuse.a and three generated headers | Build with Make |
 | Wayland | Restore the Rust static library | Build with Cargo |
@@ -110,7 +110,9 @@ Enter only `MAJOR.MINOR.PATCH` in each runtime workflow. Use a major bump
 for incompatible changes, a minor bump for compatible additions and a patch
 bump for fixes or repackaging. For example, a packaging fix moves ANGLE from
 `1.0.0` to `1.0.1` without changing the app or other dependencies.
-The JDK package version is independent of Java 21. The resolver still reads
+The JDK publisher selects Java 25 separately. To pin the published JDK package,
+run **Open runtime lockfile PR** with component `jdk` and version `1.0.0`.
+The Java major version is omitted from this input. The resolver still reads
 the two original tags, `wine-runtime-001` and `jdk-runtime-21-001`.
 
 ## Publishing a library

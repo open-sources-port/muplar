@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Package version, e.g. 1.0.0'
+        description: 'New package version only (e.g. 1.0.1). Omit the Java version. For an existing release, use Open runtime lockfile PR.'
         required: true
         type: string
       create_pr:
@@ -25,6 +25,7 @@ jobs:
     timeout-minutes: 360
 
     env:
+      JDK_MAJOR: '25'
       DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
       HOMEBREW_ARM_PREFIX: /opt/homebrew
       HOMEBREW_X86_PREFIX: /usr/local
@@ -46,7 +47,7 @@ jobs:
 
       - name: Prepare JDK runtime
         run: |
-          tools/setup-jdk.sh --arch aarch64 --jdk-version 25
+          tools/setup-jdk.sh --arch aarch64 --jdk-version "$JDK_MAJOR"
           for tool in java javac jar; do
             "third_party/jdk-bin/macos-aarch64/bin/$tool" --version
           done
@@ -81,7 +82,7 @@ jobs:
         run: |
           gh release create "$TAG" dist/*.tar.gz dist/*.sha256 \
             --target "$GITHUB_SHA" --title "Muplar $TAG" \
-            --notes "Prebuilt JDK 21 for macOS from $GITHUB_SHA." \
+            --notes "Prebuilt JDK $JDK_MAJOR for macOS from $GITHUB_SHA." \
             --prerelease --latest=false
 
   lockfile:
