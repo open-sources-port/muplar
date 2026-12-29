@@ -9,6 +9,10 @@
       "asset": "muplar-wine-runtime-macos-arm64-x86_64.tar.gz",
       "sha256": "902dddae4aa7b25d87c0879ad2c94c3576d44bc8babd9e05a31ddd3e6d82e0ba"
     },
-    "jdk": null
+    "jdk": {
+      "tag": "jdk-runtime-25-1.1.0",
+      "asset": "muplar-jdk-runtime-macos-arm64.tar.gz",
+      "sha256": "d15c2871116744ec2c98d5448bd452bfa74dcc441f637764f31a4d6d02dd5ee0"
+    }
   }
 }
