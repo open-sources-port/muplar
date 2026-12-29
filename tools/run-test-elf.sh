@@ -1,7 +1,7 @@
 #!/bin/zsh
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-ANGLE_DYLIB_DIR="$ROOT_DIR/third_party/angle-bin"
+ANGLE_DYLIB_DIR="$ROOT_DIR/build/bin/angle"
 if [ -d "$ANGLE_DYLIB_DIR" ]; then
     export DYLD_LIBRARY_PATH="$ANGLE_DYLIB_DIR${DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}"
 fi

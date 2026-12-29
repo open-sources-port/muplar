@@ -75,18 +75,8 @@ void GpuBridge::install()
 
 bool GpuBridge::load_angle()
 {
-    // Try @rpath first (set by CMakeLists), then fallback to relative path.
-    const char *egl_paths[] = {"@rpath/libEGL.dylib",
-                               "third_party/angle-bin/libEGL.dylib", nullptr};
-    const char *gles_paths[] = {"@rpath/libGLESv2.dylib",
-                                "third_party/angle-bin/libGLESv2.dylib",
-                                nullptr};
-
-    for (int i = 0; egl_paths[i] && !angle_egl_lib_; ++i)
-        angle_egl_lib_ = ::dlopen(egl_paths[i], RTLD_NOW | RTLD_LOCAL);
-
-    for (int i = 0; gles_paths[i] && !angle_gles_lib_; ++i)
-        angle_gles_lib_ = ::dlopen(gles_paths[i], RTLD_NOW | RTLD_LOCAL);
+    angle_egl_lib_ = ::dlopen("@rpath/libEGL.dylib", RTLD_NOW | RTLD_LOCAL);
+    angle_gles_lib_ = ::dlopen("@rpath/libGLESv2.dylib", RTLD_NOW | RTLD_LOCAL);
 
     if (!angle_egl_lib_ || !angle_gles_lib_) {
         log_error("[ANGLE] failed to load: egl=%p gles=%p — %s", angle_egl_lib_,

@@ -1,7 +1,5 @@
 # platform/commons/runtime/CMakeLists.txt
 
-set(ANGLE_LIB_DIR ${CMAKE_SOURCE_DIR}/third_party/angle-bin)
-
 add_library(muplar_runtime_platform STATIC
     gpu_bridge.cpp
     gpu_bridge.h
@@ -20,15 +18,13 @@ target_include_directories(muplar_runtime_platform
     PRIVATE
         ${CMAKE_SOURCE_DIR}/third_party/elfuse/src
         ${CMAKE_SOURCE_DIR}/third_party/elfuse/build
-        ${CMAKE_SOURCE_DIR}/third_party/angle-include
 )
 
 target_link_libraries(muplar_runtime_platform
     PUBLIC
         muplar_runtime_prefix
     PRIVATE
-        ${ANGLE_LIB_DIR}/libEGL.dylib
-        ${ANGLE_LIB_DIR}/libGLESv2.dylib
+        muplar_angle
 )
 
 if(APPLE)
@@ -37,9 +33,3 @@ if(APPLE)
         COMPILE_OPTIONS "-fobjc-arc"
     )
 endif()
-
-# Tell the dynamic linker where to find the dylibs at runtime
-set_target_properties(muplar_runtime_platform PROPERTIES
-    BUILD_RPATH   "${ANGLE_LIB_DIR}"
-    INSTALL_RPATH "${ANGLE_LIB_DIR}"
-)

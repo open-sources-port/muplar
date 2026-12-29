@@ -92,10 +92,12 @@ jobs:
           brew install binutils
           echo "$(brew --prefix binutils)/bin" >> "$GITHUB_PATH"
 
-      - name: Verify bundled binary prerequisites
+      - name: Ensure Xcode Metal compiler is available
         run: |
-          test -d third_party/angle-bin || { echo "ERROR: third_party/angle-bin missing. Commit/download ANGLE libEGL.dylib and libGLESv2.dylib before release."; exit 1; }
-          test -d third_party/angle-include || { echo "ERROR: third_party/angle-include missing. Commit/download ANGLE headers before release."; exit 1; }
+          if ! xcrun metal --version; then
+            xcodebuild -downloadComponent MetalToolchain
+            xcrun --no-cache metal --version
+          fi
 
       - name: Install Rosetta for x86_64 Windows compatibility build
         run: |

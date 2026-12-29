@@ -14,3 +14,9 @@
 	path = third_party/muplar-wayland
 	url = git@github.com:open-sources-port/muplar-wayland.git
 	branch = main
+[submodule "third_party/angle"]
+	path = third_party/angle
+	url = https://chromium.googlesource.com/angle/angle.git
+	branch = main
+	update = none
+	ignore = dirty

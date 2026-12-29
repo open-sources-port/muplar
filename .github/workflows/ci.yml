@@ -121,10 +121,12 @@ jobs:
           brew install aarch64-elf-binutils binutils
           echo "$(brew --prefix binutils)/bin" >> "$GITHUB_PATH"
 
-      - name: Verify bundled binary prerequisites
+      - name: Ensure Xcode Metal compiler is available
         run: |
-          test -d third_party/angle-bin || { echo "ERROR: third_party/angle-bin missing."; exit 1; }
-          test -d third_party/angle-include || { echo "ERROR: third_party/angle-include missing."; exit 1; }
+          if ! xcrun metal --version; then
+            xcodebuild -downloadComponent MetalToolchain
+            xcrun --no-cache metal --version
+          fi
 
       - name: Install Rosetta for x86_64 Windows compatibility build
         run: |

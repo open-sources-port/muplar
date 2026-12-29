@@ -22,7 +22,6 @@ target_include_directories(muplar_runtime_elf
         ${CMAKE_SOURCE_DIR}/platform/android-commons
         ${CMAKE_SOURCE_DIR}/platform/android-aarch64/jni
         ${CMAKE_SOURCE_DIR}/platform/android-aarch64/android
-        ${CMAKE_SOURCE_DIR}/third_party/angle-include
 )
 
 # ── Link dependencies ─────────────────────────────────────────────────────────
@@ -34,6 +33,7 @@ target_link_libraries(muplar_runtime_elf
         muplar_runtime_android
         muplar_runtime_supervisor
         elfuse
+        muplar_angle
         "-framework Hypervisor"
 )
 

@@ -1,0 +1,10 @@
+is_debug = false
+is_component_build = false
+angle_enable_metal = true
+angle_enable_vulkan = false
+angle_enable_swiftshader = false
+angle_enable_null = false
+angle_enable_wgpu = false
+
+# Use the Xcode linker for current macOS SDK text stubs.
+use_lld = false

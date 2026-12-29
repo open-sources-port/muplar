@@ -196,7 +196,7 @@ protected:
     void register_libegl_stubs();
     void register_libgles_stubs();
 
-    // Load ANGLE dylibs from third_party/angle-bin/
+    // Load ANGLE dylibs using the executable’s run paths
     bool load_angle();
 
     // Helper: resolve a symbol from ANGLE (tries EGL then GLES lib)

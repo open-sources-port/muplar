@@ -2,16 +2,15 @@ add_executable(mup
     src/main.cpp
 )
 
-set(ANGLE_DYLIB_DIR "${CMAKE_SOURCE_DIR}/third_party/angle-bin")
-
 set_target_properties(mup PROPERTIES
-    BUILD_RPATH "${ANGLE_DYLIB_DIR};@executable_path"
-    INSTALL_RPATH "@executable_path;@executable_path/../Frameworks/angle;${ANGLE_DYLIB_DIR}"
+    BUILD_RPATH "@executable_path/angle;@executable_path/../Frameworks/angle"
+    INSTALL_RPATH "@executable_path;@executable_path/../Frameworks/angle;@executable_path/angle"
     MACOSX_RPATH ON
 )
 
 target_link_libraries(mup
     PRIVATE
+    muplar_angle
     muplar_runtime_memory
     muplar_runtime_elf
     muplar_runtime_jni
@@ -37,7 +36,6 @@ target_include_directories(mup PUBLIC
     ${CMAKE_SOURCE_DIR}/platform/android-aarch64/apk
     ${CMAKE_SOURCE_DIR}/platform/linux-aarch64
     ${CMAKE_SOURCE_DIR}/platform/linux-x64
-    ${CMAKE_SOURCE_DIR}/third_party/angle-include
     ${CMAKE_SOURCE_DIR}/platform/windows-x64
     ${CMAKE_SOURCE_DIR}/third_party/elfuse/src
 )

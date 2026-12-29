@@ -268,14 +268,7 @@ add_custom_target(populate_manager_bundle ALL
          fi"
 
     # ── ANGLE (libEGL / libGLESv2) → Frameworks/ ──────────────────────────────
-    COMMAND bash -c
-        "mkdir -p '${APP_CONTENTS}/Frameworks/angle' '${APP_CONTENTS}/Frameworks/aarch64' '${APP_CONTENTS}/Frameworks/x86_64'; \
-         for lib in libEGL.dylib libGLESv2.dylib; do \
-             src='${CMAKE_SOURCE_DIR}/third_party/angle-bin/'\"$lib\"; \
-             if [ -f \"$src\" ]; then \
-                 cp -f \"$src\" '${APP_CONTENTS}/Frameworks/angle/'; \
-             fi; \
-         done"
+    COMMAND ${CMAKE_COMMAND} -E copy ${ANGLE_LIBRARIES} "${APP_CONTENTS}/Frameworks/angle/"
     COMMAND install_name_tool
         -change ./libGLESv2.dylib
         @loader_path/libGLESv2.dylib

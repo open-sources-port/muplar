@@ -3470,7 +3470,7 @@ static NSString* MapLinuxIconToSFSymbol(NSString* icon)
     NSString* workspaceRoot = FindWorkspaceRoot();
     if (workspaceRoot) {
         NSString* devAngle = [workspaceRoot
-            stringByAppendingPathComponent:@"third_party/angle-bin"];
+            stringByAppendingPathComponent:@"build/bin/angle"];
         if ([[NSFileManager defaultManager] fileExistsAtPath:devAngle])
             return devAngle;
     }

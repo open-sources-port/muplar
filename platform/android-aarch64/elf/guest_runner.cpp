@@ -1522,7 +1522,8 @@ int GuestRunner::run(const GuestRunnerConfig &cfg)
 
     log_info("[Muplar] guest_bootstrap_prepare...");
     int rc = guest_bootstrap_prepare(
-        &g, elf_path, false, guest_elf_path, sysroot, guest_argc, guest_argv,
+        &g, elf_path, false, guest_elf_path, /*started_as=*/guest_elf_path,
+        sysroot, guest_argc, guest_argv,
         guest_envp ? const_cast<char **>(guest_envp) : environ, shim_bin,
         shim_bin_len, cfg.verbose, &guest_initialized, &boot);
     free_cstrings(guest_argv, guest_argc);

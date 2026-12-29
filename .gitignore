@@ -70,7 +70,5 @@ dist/
 third_party/jdk-bin/
 third_party/dex-tools-bin/
 
-# Keep pre-built ANGLE dylibs tracked (overrides the *.dylib rule above)
-!third_party/angle-bin/*.dylib
 **/.cache
 control.tar.zst

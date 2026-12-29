@@ -29,6 +29,44 @@ Muplar development currently depends on the following tools and libraries:
 | Ninja | Fast build backend used by CMake |
 | Apple Hypervisor Framework | Native virtualization support on macOS |
 | Xcode Command Line Tools | macOS compiler and development utilities |
+| ANGLE | Builds EGL and GLES from source for the Metal backend |
+
+### Building ANGLE on Apple Silicon
+
+Install full Xcode and make sure `xcrun metal --version` works. If the Metal
+compiler is missing, run `xcodebuild -downloadComponent MetalToolchain`
+and then `xcrun --no-cache metal --version`.
+
+The normal Muplar build automatically initializes the pinned `third_party/angle`
+submodule, syncs dependencies with gclient, and builds both dylibs using
+`tools/angle-release.gn`. It uses depot_tools on PATH or downloads a local
+copy under `build/`. Allow network access and several GB of disk space on
+the first build. Git skips ANGLE during recursive submodule updates so
+gclient can select the dependencies for macOS.
+
+```bash
+sh tools/configure-build.sh
+cmake --build build
+```
+
+The CLI loads the libraries from `build/bin/angle`. The app bundles them in
+`Contents/Frameworks/angle`. ANGLE keeps its incremental build in
+`third_party/angle/out/muplar`. To build just ANGLE after configuration,
+run `cmake --build build --target angle_external`.
+
+To upgrade to upstream main, stage the new pin before rebuilding. Commit
+the submodule change after testing.
+
+```bash
+git submodule update --init --remote --checkout -- third_party/angle
+git add third_party/angle
+cmake --build build
+```
+
+For a specific release, initialize the submodule and use
+`git -C third_party/angle fetch origin <tag-or-commit>` followed by
+`git -C third_party/angle checkout --detach FETCH_HEAD` in place of the
+remote update above.
 
 ---
 

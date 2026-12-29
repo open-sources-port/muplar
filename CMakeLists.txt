@@ -18,11 +18,23 @@ set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -Wno-c++11-narrowing")
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 set(CMAKE_VERBOSE_MAKEFILE ON)
 
-# =========================================
-# elfuse: build via its own Makefile
-# =========================================
-include(ExternalProject)
+# ANGLE uses GN to generate its own incremental Ninja build.
+set(ANGLE_LIB_DIR "${CMAKE_BINARY_DIR}/bin/angle")
+set(ANGLE_LIBRARIES "${ANGLE_LIB_DIR}/libEGL.dylib" "${ANGLE_LIB_DIR}/libGLESv2.dylib")
+add_custom_target(angle_external
+    COMMAND "${CMAKE_SOURCE_DIR}/tools/build-angle.sh" "${ANGLE_LIB_DIR}"
+    BYPRODUCTS ${ANGLE_LIBRARIES}
+    COMMENT "Building ANGLE for Metal"
+    USES_TERMINAL
+    VERBATIM
+)
+add_library(muplar_angle INTERFACE)
+add_dependencies(muplar_angle angle_external)
+target_include_directories(muplar_angle INTERFACE "${CMAKE_SOURCE_DIR}/third_party/angle/include")
+target_link_libraries(muplar_angle INTERFACE ${ANGLE_LIBRARIES})
 
+# Build elfuse via its own Makefile.
+include(ExternalProject)
 set(ELFUSE_SRC_DIR    ${CMAKE_SOURCE_DIR}/third_party/elfuse)
 set(ELFUSE_BUILD_DIR  ${ELFUSE_SRC_DIR}/build)
 set(ELFUSE_STATIC_LIB ${CMAKE_BINARY_DIR}/libelfuse.a)
