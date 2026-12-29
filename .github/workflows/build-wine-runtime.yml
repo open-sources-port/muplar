@@ -53,26 +53,29 @@ jobs:
         run: |
           sudo softwareupdate --install-rosetta --agree-to-license || true
           arch -x86_64 /usr/bin/true
-      
+
       - name: Prepare x86_64 Homebrew under Rosetta
         shell: bash
         run: |
           set -euo pipefail
 
-          if [ ! -x "${HOMEBREW_X86_PREFIX}/bin/brew" ]; then
-            echo "Installing x86_64 Homebrew into ${HOMEBREW_X86_PREFIX}"
+          prefix="$HOMEBREW_X86_PREFIX"
+          # The runner extracts and installs files without sudo. Create writable
+          # Homebrew directories before extraction, leaving /usr/local itself alone.
+          sudo install -d -m 0755 -o "$(id -un)" -g admin \
+            "$prefix"/{Homebrew,Cellar,Caskroom,Frameworks,bin,etc,include,lib,opt,sbin,share,var} \
+            "$prefix"/share/{zsh,zsh/site-functions,man,info,doc,aclocal} \
+            "$prefix"/var/{homebrew,homebrew/linked,homebrew/locks}
 
-            sudo mkdir -p "${HOMEBREW_X86_PREFIX}"
-            sudo chown -R "$(whoami)":admin "${HOMEBREW_X86_PREFIX}"
-
-            sudo mkdir -p "${HOMEBREW_X86_PREFIX}/Homebrew"
-            curl -fsSL https://github.com/Homebrew/brew/tarball/master | tar xz --strip-components 1 -C "${HOMEBREW_X86_PREFIX}/Homebrew"
-            sudo mkdir -p "${HOMEBREW_X86_PREFIX}/bin"
-            sudo ln -sf "${HOMEBREW_X86_PREFIX}/Homebrew/bin/brew" "${HOMEBREW_X86_PREFIX}/bin/brew"
+          if [ ! -x "$prefix/bin/brew" ]; then
+            echo "Installing x86_64 Homebrew into $prefix"
+            curl -fsSL https://github.com/Homebrew/brew/tarball/master | \
+              tar xz --strip-components 1 -C "$prefix/Homebrew"
+            ln -sf "$prefix/Homebrew/bin/brew" "$prefix/bin/brew"
           fi
 
-          arch -x86_64 "${HOMEBREW_X86_PREFIX}/bin/brew" --prefix
-          arch -x86_64 "${HOMEBREW_X86_PREFIX}/bin/brew" --version
+          arch -x86_64 "$prefix/bin/brew" --prefix
+          arch -x86_64 "$prefix/bin/brew" --version
 
       - name: Install x86_64 Homebrew dependencies for Wine and DXMT
         shell: bash
@@ -83,30 +86,6 @@ jobs:
           set -euo pipefail
 
           X86_BREW="${HOMEBREW_X86_PREFIX}/bin/brew"
-
-          sudo mkdir -p \
-            /usr/local/Homebrew \
-            /usr/local/bin \
-            /usr/local/etc \
-            /usr/local/include \
-            /usr/local/lib \
-            /usr/local/opt \
-            /usr/local/sbin \
-            /usr/local/share/zsh/site-functions \
-            /usr/local/var
-
-          sudo chown -R "$(whoami)":admin \
-            /usr/local/Homebrew \
-            /usr/local/bin \
-            /usr/local/etc \
-            /usr/local/include \
-            /usr/local/lib \
-            /usr/local/opt \
-            /usr/local/sbin \
-            /usr/local/share \
-            /usr/local/var 2>/dev/null || true
-
-          chmod -R u+rwX /usr/local/share/zsh || true
 
           # GitHub runner may already have Python.framework symlinks in /usr/local/bin.
           # They block x86_64 Homebrew python@3.14 link.
