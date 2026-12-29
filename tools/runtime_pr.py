@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 import subprocess
 
-from runtimes import FILES, MODULES, runtime_tag
+from runtimes import FILES, runtime_tag
 
 LOCK = "runtimes.lock.json"
 
@@ -16,12 +16,15 @@ def run(*args):
 
 
 def release_entry(name, tag):
-    arch = "arm64" if name in MODULES else "arm64-x86_64"
+    arch = "arm64-x86_64" if name == "wine" else "arm64"
     asset = f"muplar-{name}-runtime-macos-{arch}.tar.gz"
     release = json.loads(run("gh", "api", f"repos/{{owner}}/{{repo}}/releases/tags/{tag}"))
     if release["draft"] or release["tag_name"] != tag:
         raise ValueError(f"Expected a published release for {tag}")
     assets = {a["name"]: a for a in release["assets"] if a["state"] == "uploaded"}
+    # JDK 1.0.0 was ARM64-only despite its original dual-architecture filename.
+    if tag == "jdk-runtime-1.0.0" and asset not in assets:
+        asset = "muplar-jdk-runtime-macos-arm64-x86_64.tar.gz"
     if asset not in assets or asset + ".sha256" not in assets:
         raise ValueError(f"Missing archive or checksum for {tag}")
     checksum = run("gh", "release", "download", tag, "--pattern", asset + ".sha256", "--output", "-")

@@ -41,6 +41,7 @@ jobs:
         run: |
           python3 -B tools/test_runtimes.py
           python3 -B tools/test_runtime_pr.py
+          python3 -B tools/test_runtime_jdk.py
 
       - name: Trailing Newline Check
         run: |

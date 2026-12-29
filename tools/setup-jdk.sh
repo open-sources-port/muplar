@@ -104,25 +104,22 @@ else
     exit 1
 fi
 
-# Parse the .tar.gz download link (the binary_link field)
-DOWNLOAD_URL="$(echo "$API_RESPONSE" | python3 -c "
-import json, sys
-data = json.load(sys.stdin)
-# Find the .tar.gz asset (not .pkg)
-for item in data:
-    pkg = item.get('binary', {}).get('package', {})
-    link = pkg.get('link', '')
-    if link.endswith('.tar.gz'):
-        print(link)
+# Select a tarball for the target, independent of the packaging host.
+PACKAGE="$(printf '%s' "$API_RESPONSE" | python3 -c '
+import json, re, sys
+for item in json.load(sys.stdin):
+    binary = item["binary"]
+    if binary["os"] != "mac" or binary["architecture"] != sys.argv[1]:
+        continue
+    pkg = binary["package"]
+    if pkg["link"].endswith(".tar.gz") and re.fullmatch("[0-9a-f]{64}", pkg["checksum"]):
+        print(pkg["link"], pkg["checksum"])
         break
-" 2>/dev/null || true)"
-
-if [ -z "$DOWNLOAD_URL" ]; then
-    echo "[setup-jdk] Failed to parse download URL from Adoptium API." >&2
-    echo "[setup-jdk] API URL: $TEMURIN_URL" >&2
-    echo "$API_RESPONSE" | head -5 >&2
-    exit 1
-fi
+else:
+    sys.exit("No matching macOS Temurin archive with a SHA-256 checksum")
+' "$TEMURIN_OS_ARCH")"
+DOWNLOAD_URL="${PACKAGE% *}"
+EXPECTED_SHA256="${PACKAGE##* }"
 
 # ---------------------------------------------------------------------------
 # Cache downloaded tarball in .cache/
@@ -137,8 +134,10 @@ if [ -f "$TARBALL" ] && [ "$FORCE" = false ]; then
     echo "[setup-jdk] Using cached: $TARBALL"
 else
     echo "[setup-jdk] Downloading: $DOWNLOAD_URL"
-    curl -fL --progress-bar -o "$TARBALL" "$DOWNLOAD_URL"
+    curl -fL --retry 3 --progress-bar -o "$TARBALL" "$DOWNLOAD_URL"
 fi
+
+printf '%s  %s\n' "$EXPECTED_SHA256" "$TARBALL" | shasum -a 256 -c -
 
 echo "[setup-jdk] Extracting..."
 TMPDIR_WORK="$(mktemp -d "${TMPDIR:-/tmp}/muplar-jdk.XXXXXX")"

@@ -21,18 +21,12 @@ concurrency:
 
 jobs:
   build-jdk-runtime:
-    runs-on: macos-15
-    timeout-minutes: 360
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
 
     env:
       JDK_MAJOR: '25'
-      DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
-      HOMEBREW_ARM_PREFIX: /opt/homebrew
-      HOMEBREW_X86_PREFIX: /usr/local
-      HOMEBREW_NO_AUTO_UPDATE: "1"
-      HOMEBREW_NO_INSTALL_CLEANUP: "1"
-      HOMEBREW_NO_PATH_SHADOW_CHECK: "1"
-      HOMEBREW_NO_ENV_HINTS: "1"
+      ARCHIVE: muplar-jdk-runtime-macos-arm64.tar.gz
 
     steps:
       - name: Checkout source
@@ -45,34 +39,33 @@ jobs:
           tag=$(python3 tools/runtimes.py tag jdk --version "$VERSION")
           echo "TAG=$tag" >> "$GITHUB_ENV"
 
-      - name: Prepare JDK runtime
+      - name: Download Temurin for macOS ARM64
         run: |
-          tools/setup-jdk.sh --arch aarch64 --jdk-version "$JDK_MAJOR"
-          for tool in java javac jar; do
-            "third_party/jdk-bin/macos-aarch64/bin/$tool" --version
-          done
+          if ! command -v rsync >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y rsync
+          fi
+          bash tools/setup-jdk.sh --arch aarch64 --jdk-version "$JDK_MAJOR" --force
 
-      - name: Archive jdk runtime
+      - name: Package and verify macOS ARM64 binaries
         run: |
           set -euo pipefail
-
-          JDK_OUT_BIN_DIR="third_party/jdk-bin"
-
           mkdir -p dist
-
-          tar -czf dist/muplar-jdk-runtime-macos-arm64-x86_64.tar.gz \
-            "${JDK_OUT_BIN_DIR}"
-
+          tar -czf "dist/$ARCHIVE" third_party/jdk-bin/macos-aarch64
+          check_dir=$(mktemp -d)
+          trap 'rm -rf "$check_dir"' EXIT
+          tar -xzf "dist/$ARCHIVE" -C "$check_dir"
+          python3 tools/verify_jdk.py "$check_dir/third_party/jdk-bin/macos-aarch64" "$JDK_MAJOR"
           cd dist
-          shasum -a 256 muplar-jdk-runtime-macos-arm64-x86_64.tar.gz > muplar-jdk-runtime-macos-arm64-x86_64.tar.gz.sha256
+          sha256sum "$ARCHIVE" > "$ARCHIVE.sha256"
 
       - name: Upload workflow artifact
         uses: actions/upload-artifact@v4
         with:
-          name: muplar-jdk-runtime
+          name: muplar-jdk-runtime-macos-arm64
           path: |
-            dist/muplar-jdk-runtime-macos-arm64-x86_64.tar.gz
-            dist/muplar-jdk-runtime-macos-arm64-x86_64.tar.gz.sha256
+            dist/${{ env.ARCHIVE }}
+            dist/${{ env.ARCHIVE }}.sha256
           retention-days: 30
           if-no-files-found: error
 
@@ -80,9 +73,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$TAG" dist/*.tar.gz dist/*.sha256 \
+          gh release create "$TAG" "dist/$ARCHIVE" "dist/$ARCHIVE.sha256" \
             --target "$GITHUB_SHA" --title "Muplar $TAG" \
-            --notes "Prebuilt JDK $JDK_MAJOR for macOS from $GITHUB_SHA." \
+            --notes "Prebuilt JDK $JDK_MAJOR for macOS ARM64 from $GITHUB_SHA." \
             --prerelease --latest=false
 
   lockfile:

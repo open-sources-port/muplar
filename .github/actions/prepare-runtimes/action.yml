@@ -78,6 +78,7 @@ runs:
       shell: bash
       env:
         USE_CACHE: ${{ inputs.native-cache }}
+        JDK_KEY: ${{ steps.keys.outputs.jdk }}
       run: |
         args=(-DMUPLAR_USE_PREBUILT=ON)
         if [[ "$USE_CACHE" == true ]]; then
@@ -89,5 +90,12 @@ runs:
           done
         fi
         sh tools/configure-build.sh "${args[@]}"
+        # Execute the pinned macOS launchers only on the Apple Silicon consumer.
+        if [[ "$JDK_KEY" != local ]]; then
+          jdk="$GITHUB_WORKSPACE/build/prebuilt/jdk/$JDK_KEY/third_party/jdk-bin/macos-aarch64"
+          for tool in java javac jar; do
+            "$jdk/bin/$tool" --version
+          done
+        fi
         # Several consumers include the generated headers during compilation.
         cmake --build build --target elfuse_external

@@ -23,12 +23,18 @@ def release(tag, asset):
 class ReleaseTests(unittest.TestCase):
     def test_all_publishers(self):
         for name in ("wine", "jdk", "angle", "elfuse", "wayland"):
-            arch = "arm64-x86_64" if name in ("wine", "jdk") else "arm64"
+            arch = "arm64-x86_64" if name == "wine" else "arm64"
             asset = f"muplar-{name}-runtime-macos-{arch}.tar.gz"
             tag = f"{name}-runtime-1.0.0"
             with self.subTest(name=name), patch.object(pr, "run", side_effect=[
                     release(tag, asset), f"{SHA}  {asset}"]):
                 self.assertEqual(pr.release_entry(name, tag), dict(tag=tag, asset=asset, sha256=SHA))
+
+    def test_original_jdk_asset_name(self):
+        tag = "jdk-runtime-1.0.0"
+        asset = "muplar-jdk-runtime-macos-arm64-x86_64.tar.gz"
+        with patch.object(pr, "run", side_effect=[release(tag, asset), f"{SHA}  {asset}"]):
+            self.assertEqual(pr.release_entry("jdk", tag)["asset"], asset)
 
     def test_reject_bad_release(self):
         for metadata, checksum in [

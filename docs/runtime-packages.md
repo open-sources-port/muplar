@@ -110,7 +110,15 @@ Enter only `MAJOR.MINOR.PATCH` in each runtime workflow. Use a major bump
 for incompatible changes, a minor bump for compatible additions and a patch
 bump for fixes or repackaging. For example, a packaging fix moves ANGLE from
 `1.0.0` to `1.0.1` without changing the app or other dependencies.
-The JDK publisher selects Java 25 separately. To pin the published JDK package,
+The JDK publisher runs on `ubuntu-latest` and downloads Temurin 25 for
+macOS ARM64 (`os=mac`, `architecture=aarch64`). It checks the upstream digest,
+packages only `third_party/jdk-bin/macos-aarch64`, then verifies the extracted
+archive's Java version, platform, executable permissions and ARM64 Mach-O
+headers. The macOS build runs the pinned `java`, `javac` and `jar` launchers.
+New archives use `muplar-jdk-runtime-macos-arm64.tar.gz`. The existing
+`1.0.0` release retains its original filename.
+
+To pin the published JDK package,
 run **Open runtime lockfile PR** with component `jdk` and version `1.0.0`.
 The Java major version is omitted from this input. The resolver still reads
 the two original tags, `wine-runtime-001` and `jdk-runtime-21-001`.
