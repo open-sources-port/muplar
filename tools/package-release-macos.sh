@@ -94,7 +94,7 @@ ENTITLEMENTS="${CODESIGN_ENTITLEMENTS:-$ROOT_DIR/mup.entitlements}"
 
 if command -v codesign >/dev/null 2>&1; then
   while IFS= read -r -d '' file_path; do
-    if file "$file_path" | grep -Eq 'Mach-O'; then
+    if file "$file_path" | grep -F 'Mach-O' >/dev/null; then
       codesign --force --sign "$CODESIGN_IDENTITY" --timestamp=none "$file_path" >/dev/null 2>&1 || true
     fi
   done < <(find "$APP_STAGE" -type f -print0)

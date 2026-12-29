@@ -552,8 +552,7 @@ ArtBootstrapPlan build_art_bootstrap_plan(const ArtBootstrapConfig &config)
         plan.env.push_back("LD_PRELOAD=" + plan.art_shim_guest_path);
     for (const char *name :
          {"MUPLAR_ANDROID_DISPLAY_WIDTH", "MUPLAR_ANDROID_DISPLAY_HEIGHT",
-          "MUPLAR_DEBUG_VIEWS", "MUPLAR_DEBUG_THREADS",
-          "MUPLAR_DEBUG_TEXT"}) {
+          "MUPLAR_DEBUG_VIEWS", "MUPLAR_DEBUG_THREADS", "MUPLAR_DEBUG_TEXT"}) {
         if (const char *value = std::getenv(name); value && *value)
             plan.env.push_back(std::string(name) + "=" + value);
     }

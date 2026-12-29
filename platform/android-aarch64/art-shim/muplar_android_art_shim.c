@@ -1244,12 +1244,13 @@ static int muplar_bitmap_to_png(struct muplar_bitmap_state *bitmap,
     pos = 0;
     while (remaining) {
         uint16_t block = remaining > 65535u ? 65535u : (uint16_t) remaining;
+        uint16_t inverse_block = (uint16_t) ~block;
         uint8_t final = remaining <= 65535u ? 1 : 0;
         muplar_buf_u8(&idat, final);
         muplar_buf_u8(&idat, (uint8_t) block);
         muplar_buf_u8(&idat, (uint8_t) (block >> 8));
-        muplar_buf_u8(&idat, (uint8_t) ~block);
-        muplar_buf_u8(&idat, (uint8_t) (~block >> 8));
+        muplar_buf_u8(&idat, (uint8_t) inverse_block);
+        muplar_buf_u8(&idat, (uint8_t) (inverse_block >> 8));
         muplar_buf_append(&idat, raw.data + pos, block);
         pos += block;
         remaining -= block;
@@ -6674,15 +6675,16 @@ static void muplar_draw_text(JNIEnv *env,
                 copied++;
             }
             sample[used] = '\0';
-            const char *status = !c ? "missing_canvas"
-                                 : !dst ? "missing_bitmap"
-                                 : !dst->pixels ? "missing_pixels"
-                                 : !text ? "missing_text"
-                                 : len <= 0 ? "empty_text"
+            const char *status = !c                 ? "missing_canvas"
+                                 : !dst             ? "missing_bitmap"
+                                 : !dst->pixels     ? "missing_pixels"
+                                 : !text            ? "missing_text"
+                                 : len <= 0         ? "empty_text"
                                  : glyph_scale <= 0 ? "zero_glyph_scale"
-                                 : c->sx == 0 || c->sy == 0 ? "zero_canvas_scale"
+                                 : c->sx == 0 || c->sy == 0
+                                     ? "zero_canvas_scale"
                                  : p && p->text_scale_x == 0 ? "zero_text_scale"
-                                 : "draw";
+                                                             : "draw";
             fprintf(stderr,
                     "[Muplar/TextDraw] call=%u text=\"%s\" len=%d truncated=%d "
                     "x=%g y=%g canvas=0x%llx hasCanvas=%d "
@@ -6692,8 +6694,8 @@ static void muplar_draw_text(JNIEnv *env,
                     "textSize=%g textScale=%g textAlign=%d glyphScale=%g "
                     "status=%s\n",
                     call + 1, sample, len, text && copied < len, x, y,
-                    (unsigned long long) canvas, c != NULL,
-                    c ? c->tx : 0, c ? c->ty : 0, c ? c->sx : 0, c ? c->sy : 0,
+                    (unsigned long long) canvas, c != NULL, c ? c->tx : 0,
+                    c ? c->ty : 0, c ? c->sx : 0, c ? c->sy : 0,
                     c ? c->clip_left : 0, c ? c->clip_top : 0,
                     c ? c->clip_right : 0, c ? c->clip_bottom : 0,
                     (unsigned long long) (c ? c->bitmap_token : 0), dst != NULL,
@@ -7314,14 +7316,16 @@ static jint muplar_line_breaker_count_critical(jlong token)
 static jint muplar_line_breaker_offset_critical(jlong token, jint line)
 {
     (void) line;
-    struct muplar_line_break_result *result = muplar_find_line_break_result(token);
+    struct muplar_line_break_result *result =
+        muplar_find_line_break_result(token);
     return result ? result->end_offset : 0;
 }
 
 static jfloat muplar_line_breaker_width_critical(jlong token, jint line)
 {
     (void) line;
-    struct muplar_line_break_result *result = muplar_find_line_break_result(token);
+    struct muplar_line_break_result *result =
+        muplar_find_line_break_result(token);
     return result ? result->width : 0.0f;
 }
 
@@ -15995,40 +15999,25 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved)
         muplar_register_one(
             env, cls, "nInit", "(IIZ[IZ)J",
             (void *) Java_android_graphics_text_LineBreaker_nInit);
-        muplar_register_one(
-            env, cls, "nGetReleaseFunc", "()J",
-            (void *) muplar_line_breaker_release_critical);
-        muplar_register_one(
-            env, cls, "nGetReleaseResultFunc", "()J",
-            (void *)
-                muplar_line_breaker_release_critical);
+        muplar_register_one(env, cls, "nGetReleaseFunc", "()J",
+                            (void *) muplar_line_breaker_release_critical);
+        muplar_register_one(env, cls, "nGetReleaseResultFunc", "()J",
+                            (void *) muplar_line_breaker_release_critical);
         muplar_register_one(
             env, cls, "nComputeLineBreaks", "(J[CJIFIF[FFI)J",
             (void *) Java_android_graphics_text_LineBreaker_nComputeLineBreaks);
-        muplar_register_one(
-            env, cls, "nGetLineCount", "(J)I",
-            (void *)
-                muplar_line_breaker_count_critical);
-        muplar_register_one(
-            env, cls, "nGetLineBreakOffset", "(JI)I",
-            (void *)
-                muplar_line_breaker_offset_critical);
-        muplar_register_one(
-            env, cls, "nGetLineWidth", "(JI)F",
-            (void *)
-                muplar_line_breaker_width_critical);
-        muplar_register_one(
-            env, cls, "nGetLineAscent", "(JI)F",
-            (void *)
-                muplar_line_breaker_ascent_critical);
-        muplar_register_one(
-            env, cls, "nGetLineDescent", "(JI)F",
-            (void *)
-                muplar_line_breaker_descent_critical);
-        muplar_register_one(
-            env, cls, "nGetLineFlag", "(JI)I",
-            (void *)
-                muplar_line_breaker_flag_critical);
+        muplar_register_one(env, cls, "nGetLineCount", "(J)I",
+                            (void *) muplar_line_breaker_count_critical);
+        muplar_register_one(env, cls, "nGetLineBreakOffset", "(JI)I",
+                            (void *) muplar_line_breaker_offset_critical);
+        muplar_register_one(env, cls, "nGetLineWidth", "(JI)F",
+                            (void *) muplar_line_breaker_width_critical);
+        muplar_register_one(env, cls, "nGetLineAscent", "(JI)F",
+                            (void *) muplar_line_breaker_ascent_critical);
+        muplar_register_one(env, cls, "nGetLineDescent", "(JI)F",
+                            (void *) muplar_line_breaker_descent_critical);
+        muplar_register_one(env, cls, "nGetLineFlag", "(JI)I",
+                            (void *) muplar_line_breaker_flag_critical);
         muplar_register_one(
             env, cls, "nFinish", "(J)V",
             (void *) Java_android_graphics_text_LineBreaker_nFinish);

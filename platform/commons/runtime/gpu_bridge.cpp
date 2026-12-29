@@ -526,7 +526,8 @@ void GpuBridge::register_libegl_stubs()
             if (!s)
                 return 0;
             const size_t bytes = std::strlen(s) + 1;
-            if (bytes > HEAP_SIZE || heap_bump_ > heap_base_ + HEAP_SIZE - bytes)
+            if (bytes > HEAP_SIZE ||
+                heap_bump_ > heap_base_ + HEAP_SIZE - bytes)
                 return 0;
             uint64_t ptr = heap_bump_;
             heap_bump_ += bytes;
@@ -662,11 +663,13 @@ void GpuBridge::register_libegl_stubs()
                 if (capacity < 0 || capacity > 4096)
                     return 0;
                 std::vector<EGLConfig> configs(static_cast<size_t>(capacity));
-                ok = eglGetConfigs(egl_display_, configs.data(), capacity, &num);
+                ok =
+                    eglGetConfigs(egl_display_, configs.data(), capacity, &num);
                 if (ok) {
                     for (EGLint i = 0; i < num; ++i)
-                        guest_write_u64(g, a[1] + static_cast<uint64_t>(i) * 8,
-                                        reinterpret_cast<uintptr_t>(configs[i]));
+                        guest_write_u64(
+                            g, a[1] + static_cast<uint64_t>(i) * 8,
+                            reinterpret_cast<uintptr_t>(configs[i]));
                 }
             }
             if (a[3])
@@ -1079,11 +1082,12 @@ void GpuBridge::register_libgles_stubs()
             // a[0]=shader a[1]=count a[2]=string_ptrs_gpa a[3]=lengths_gpa
             GLsizei count = (GLsizei) a[1];
             std::vector<std::string> srcs(count);
-            std::vector<const char *> ptrs(count);
+            std::vector<const char *> ptrs;
+            ptrs.reserve(count);
             for (GLsizei i = 0; i < count; ++i) {
                 uint64_t ptr_gpa = guest_read_u64(g, a[2] + i * 8);
                 srcs[i] = guest_read_string(g, ptr_gpa);
-                ptrs[i] = srcs[i].c_str();
+                ptrs.push_back(srcs[i].c_str());
             }
             glShaderSource((GLuint) a[0], count, ptrs.data(), nullptr);
             return 0;
