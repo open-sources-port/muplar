@@ -19,5 +19,7 @@
             android:process=":brokenworker" android:exported="false" />
         <service android:name="com.muplar.serviceworkersmoke.CrashWorkerService"
             android:process=":crashworker" android:exported="false" />
+        <service android:name="com.muplar.serviceworkersmoke.AttachBrokenWorkerService"
+            android:process=":attachbroken" android:exported="false" />
     </application>
 </manifest>

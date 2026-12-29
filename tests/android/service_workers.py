@@ -20,6 +20,7 @@ WORKER_PROCESS = PACKAGE + ":worker"
 NULL_PROCESS = PACKAGE + ":nullworker"
 BROKEN_PROCESS = PACKAGE + ":brokenworker"
 CRASH_PROCESS = PACKAGE + ":crashworker"
+ATTACH_BROKEN_PROCESS = PACKAGE + ":attachbroken"
 START = re.compile(r"\[muplard/ServiceWorker\] started package=(\S+) process=(\S+) "
                    r"pid=(\d+) socket=(\S+) log=(.*?) generation=(\d+)(?:\r?$)")
 REAP = re.compile(r"\[muplard/ServiceWorker\] reaped pid=(\d+) status=(-?\d+) generation=(\d+)")
@@ -142,7 +143,8 @@ def main():
     service_log = work / "service.log"
     result = {"passed": False, "shared_worker": False, "clean_release": False,
               "remote_callback": False, "death_observed": False, "replacement": False,
-              "null_binding": False, "startup_failure_rejected": False, "lifecycle_failure_rejected": False, "worker_cleanup": False, "workers": [],
+              "null_binding": False, "startup_failure_rejected": False, "lifecycle_failure_rejected": False,
+              "attach_failure_rejected": False, "worker_cleanup": False, "workers": [],
               "client_log": str(client_log), "service_log": str(service_log)}
     daemon = client = None
     os.chdir(ROOT)
@@ -211,20 +213,24 @@ def main():
             def failed_workers_complete():
                 text = read(client_log)
                 now = time.monotonic()
-                for kind, process_name in (("BROKEN", BROKEN_PROCESS), ("CRASH", CRASH_PROCESS)):
+                for kind, process_name in (("BROKEN", BROKEN_PROCESS), ("CRASH", CRASH_PROCESS),
+                                           ("ATTACH_BROKEN", ATTACH_BROKEN_PROCESS)):
                     if "WORKER_" + kind + "_REQUESTED" not in text:
+                        continue
+                    if kind.lower() in failure_seconds:
                         continue
                     failure_started.setdefault(kind, now)
                     matches = [item for item in records(service_log)
                                if item["package"] == PACKAGE and item["process"] == process_name]
                     finished = ("WORKER_" + kind + "_FAILED" in text and len(matches) == 1
                                 and (matches[0]["pid"], matches[0]["generation"]) in reaped(service_log))
-                    if finished:
-                        failure_seconds.setdefault(kind.lower(), round(now - failure_started[kind], 3))
-                    elif now - failure_started[kind] >= 15:
+                    elapsed = now - failure_started[kind]
+                    if elapsed >= 15:
                         raise RuntimeError(kind.lower() + " worker failure did not notify and reap within 15 seconds")
-                return len(failure_seconds) == 2 and "SERVICE_WORKERS_SMOKE_PASS" in text
-            wait_until(failed_workers_complete, 40,
+                    if finished:
+                        failure_seconds[kind.lower()] = round(elapsed, 3)
+                return len(failure_seconds) == 3 and "SERVICE_WORKERS_SMOKE_PASS" in text
+            wait_until(failed_workers_complete, 55,
                        "Worker startup/lifecycle failure phases did not complete", **waits)
             result["failure_seconds"] = failure_seconds
             nulls = wait_until(lambda: [item for item in records(service_log)
@@ -264,11 +270,33 @@ def main():
             crash_status = reaped(service_log)[(crashed_worker["pid"], crashed_worker["generation"])]
             if not os.WIFEXITED(crash_status) or os.WEXITSTATUS(crash_status) == 0:
                 raise RuntimeError("Crashing service worker did not exit normally with a nonzero failure status")
-            if len(launches) != 6 or len({item["generation"] for item in launches}) != 6:
+            attach_broken = [item for item in launches
+                             if item["package"] == PACKAGE and item["process"] == ATTACH_BROKEN_PROCESS]
+            if len(attach_broken) != 1:
+                raise RuntimeError("Application attach failure did not use exactly one worker generation")
+            attach_worker = attach_broken[0]
+            attach_log = read(Path(attach_worker["log"]))
+            attach_cause = ("[Muplar/ART] Application attachBaseContext failed class="
+                            "com.muplar.serviceworkersmoke.WorkerApplication: "
+                            "java.lang.IllegalStateException: deliberate worker Application attachBaseContext failure")
+            if ("SERVICE_ATTACH_BROKEN_WORKER_APP_THROW" not in attach_log
+                    or attach_cause not in attach_log
+                    or "[Muplar/Worker] startup failed" not in attach_log
+                    or "SERVICE_WORKER_APP_ONCREATE_ENTERED" in attach_log
+                    or "SERVICE_WORKER_APP_CREATE" in attach_log
+                    or "SERVICE_WORKER_CPU_BUDGET" in attach_log
+                    or "SERVICE_ATTACH_BROKEN_WORKER_TEST_CREATE" in attach_log
+                    or "SERVICE_ATTACH_BROKEN_WORKER_TEST_BIND" in attach_log
+                    or re.search(r"\[Muplar/Service\] created component=[^\r\n]*AttachBrokenWorkerService", attach_log)):
+                raise RuntimeError("Application attach failure was swallowed or lifecycle continued; see " + attach_worker["log"])
+            attach_status = reaped(service_log)[(attach_worker["pid"], attach_worker["generation"])]
+            if not os.WIFEXITED(attach_status) or os.WEXITSTATUS(attach_status) == 0:
+                raise RuntimeError("Attach-broken worker did not exit normally with a nonzero failure status")
+            if len(launches) != 7 or len({item["generation"] for item in launches}) != 7:
                 raise RuntimeError("Unexpected service worker process generations")
             result.update(passed=True, remote_callback=True, null_binding=True,
                           startup_failure_rejected=True, lifecycle_failure_rejected=True,
-                          worker_cleanup=True)
+                          attach_failure_rejected=True, worker_cleanup=True)
     except (RuntimeError, OSError) as error:
         result["error"] = str(error)
     finally:

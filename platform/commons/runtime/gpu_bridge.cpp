@@ -533,8 +533,15 @@ void GpuBridge::register_libegl_stubs()
             if (egl_display_ == EGL_NO_DISPLAY)
                 return 0;
             const char *s = eglQueryString(egl_display_, (EGLint) a[1]);
-            // Return host pointer — guest reads it via HVC so it's fine
-            return s ? (uint64_t) (uintptr_t) s : 0;
+            if (!s)
+                return 0;
+            const size_t bytes = std::strlen(s) + 1;
+            if (bytes > HEAP_SIZE || heap_bump_ > heap_base_ + HEAP_SIZE - bytes)
+                return 0;
+            uint64_t ptr = heap_bump_;
+            heap_bump_ += bytes;
+            guest_write(guest_, ptr, s, bytes);
+            return ptr;
         });
 
     // eglSwapInterval(display, interval)
@@ -660,12 +667,20 @@ void GpuBridge::register_libegl_stubs()
                 return 0;
             EGLint num = 0;
             EGLBoolean ok = eglGetConfigs(egl_display_, nullptr, 0, &num);
-            if (a[4])
-                guest_write_u32(g, a[4], (uint32_t) (ok ? num : 0));
-            // If guest wants the config array, write our single config
-            if (a[1] && a[2] && ok && num > 0) {
-                guest_write_u64(g, a[1], GUEST_EGL_CONFIG);
+            if (ok && a[1]) {
+                const EGLint capacity = static_cast<EGLint>(a[2]);
+                if (capacity < 0 || capacity > 4096)
+                    return 0;
+                std::vector<EGLConfig> configs(static_cast<size_t>(capacity));
+                ok = eglGetConfigs(egl_display_, configs.data(), capacity, &num);
+                if (ok) {
+                    for (EGLint i = 0; i < num; ++i)
+                        guest_write_u64(g, a[1] + static_cast<uint64_t>(i) * 8,
+                                        reinterpret_cast<uintptr_t>(configs[i]));
+                }
             }
+            if (a[3])
+                guest_write_u32(g, a[3], static_cast<uint32_t>(ok ? num : 0));
             return ok ? 1 : 0;
         });
 

@@ -1527,7 +1527,7 @@ static const char *muplar_property(const char *key)
         return "false";
     if (!strcmp(key, "ro.property_service.version"))
         return "2";
-    if (!strcmp(key, "ro.hardware"))
+    if (!strcmp(key, "ro.hardware") || !strcmp(key, "ro.hardware.egl"))
         return "muplar";
     if (!strcmp(key, "persist.sys.dalvik.vm.lib.2"))
         return "libart.so";
@@ -6642,6 +6642,68 @@ static void muplar_draw_text(JNIEnv *env,
     uint32_t text_color = muplar_paint_color(paint, 0xff000000u);
     (void) env;
     (void) clazz;
+    const char *debug_text = getenv("MUPLAR_DEBUG_TEXT");
+    if (debug_text && strcmp(debug_text, "1") == 0) {
+        static unsigned debug_calls;
+        unsigned call = __atomic_fetch_add(&debug_calls, 1, __ATOMIC_RELAXED);
+        if (call < 128) {
+            struct muplar_paint_state *p = muplar_find_paint(paint);
+            float glyph_scale = muplar_text_scale(paint);
+            char sample[81];
+            size_t used = 0;
+            int copied = 0;
+            while (text && copied < len) {
+                unsigned char ch = (unsigned char) text[copied];
+                char escaped[5];
+                size_t size;
+                if (ch == '\\' || ch == '"') {
+                    escaped[0] = '\\';
+                    escaped[1] = (char) ch;
+                    size = 2;
+                } else if (ch < 0x20 || ch > 0x7e) {
+                    snprintf(escaped, sizeof(escaped), "\\x%02X", ch);
+                    size = 4;
+                } else {
+                    escaped[0] = (char) ch;
+                    size = 1;
+                }
+                if (used + size >= sizeof(sample))
+                    break;
+                memcpy(sample + used, escaped, size);
+                used += size;
+                copied++;
+            }
+            sample[used] = '\0';
+            const char *status = !c ? "missing_canvas"
+                                 : !dst ? "missing_bitmap"
+                                 : !dst->pixels ? "missing_pixels"
+                                 : !text ? "missing_text"
+                                 : len <= 0 ? "empty_text"
+                                 : glyph_scale <= 0 ? "zero_glyph_scale"
+                                 : c->sx == 0 || c->sy == 0 ? "zero_canvas_scale"
+                                 : p && p->text_scale_x == 0 ? "zero_text_scale"
+                                 : "draw";
+            fprintf(stderr,
+                    "[Muplar/TextDraw] call=%u text=\"%s\" len=%d truncated=%d "
+                    "x=%g y=%g canvas=0x%llx hasCanvas=%d "
+                    "tx=%g ty=%g sx=%g sy=%g clip=[%d,%d,%d,%d] "
+                    "bitmap=0x%llx hasBitmap=%d dst=%dx%d hasPixels=%d "
+                    "paint=0x%llx hasPaint=%d color=#%08X paintColor=#%08X "
+                    "textSize=%g textScale=%g textAlign=%d glyphScale=%g "
+                    "status=%s\n",
+                    call + 1, sample, len, text && copied < len, x, y,
+                    (unsigned long long) canvas, c != NULL,
+                    c ? c->tx : 0, c ? c->ty : 0, c ? c->sx : 0, c ? c->sy : 0,
+                    c ? c->clip_left : 0, c ? c->clip_top : 0,
+                    c ? c->clip_right : 0, c ? c->clip_bottom : 0,
+                    (unsigned long long) (c ? c->bitmap_token : 0), dst != NULL,
+                    dst ? dst->width : 0, dst ? dst->height : 0,
+                    dst && dst->pixels, (unsigned long long) paint, p != NULL,
+                    text_color, p ? (uint32_t) p->color : 0xff000000u,
+                    p ? p->text_size : 16.0f, p ? p->text_scale_x : 1.0f,
+                    p ? p->text_align : 0, glyph_scale, status);
+        }
+    }
     if (!c || !dst || !dst->pixels || !text || len <= 0)
         return;
 
@@ -7236,6 +7298,52 @@ jlong Java_android_graphics_text_LineBreaker_nComputeLineBreaks(
     result->end_offset = length;
     result->width = (jfloat) length * 16.0f;
     return result->token;
+}
+
+/* These framework methods use @CriticalNative: ART omits JNIEnv and jclass. */
+static jlong muplar_line_breaker_release_critical(void)
+{
+    return (jlong) (uintptr_t) &muplar_noop_finalizer;
+}
+
+static jint muplar_line_breaker_count_critical(jlong token)
+{
+    return muplar_find_line_break_result(token) ? 1 : 0;
+}
+
+static jint muplar_line_breaker_offset_critical(jlong token, jint line)
+{
+    (void) line;
+    struct muplar_line_break_result *result = muplar_find_line_break_result(token);
+    return result ? result->end_offset : 0;
+}
+
+static jfloat muplar_line_breaker_width_critical(jlong token, jint line)
+{
+    (void) line;
+    struct muplar_line_break_result *result = muplar_find_line_break_result(token);
+    return result ? result->width : 0.0f;
+}
+
+static jfloat muplar_line_breaker_ascent_critical(jlong token, jint line)
+{
+    (void) token;
+    (void) line;
+    return -24.0f;
+}
+
+static jfloat muplar_line_breaker_descent_critical(jlong token, jint line)
+{
+    (void) token;
+    (void) line;
+    return 8.0f;
+}
+
+static jint muplar_line_breaker_flag_critical(jlong token, jint line)
+{
+    (void) token;
+    (void) line;
+    return 0;
 }
 
 jint Java_android_graphics_text_LineBreaker_00024Result_nGetLineCount(
@@ -14131,6 +14239,9 @@ static void muplar_register_framework_natives(JNIEnv *env)
         "_ZN7android44register_android_database_SQLiteRawStatementEP7_JNIEnv",
         "_ZN7android48register_android_database_SQLiteUserDataRecoveryEP7_"
         "JNIEnv",
+        /* EGLImpl creates an EGLContextImpl, which also initializes GLImpl. */
+        "_Z43register_com_google_android_gles_jni_GLImplP7_JNIEnv",
+        "_Z44register_com_google_android_gles_jni_EGLImplP7_JNIEnv",
         NULL,
     };
     void *handle =
@@ -15886,38 +15997,38 @@ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved)
             (void *) Java_android_graphics_text_LineBreaker_nInit);
         muplar_register_one(
             env, cls, "nGetReleaseFunc", "()J",
-            (void *) Java_android_graphics_text_LineBreaker_nGetReleaseFunc);
+            (void *) muplar_line_breaker_release_critical);
         muplar_register_one(
             env, cls, "nGetReleaseResultFunc", "()J",
             (void *)
-                Java_android_graphics_text_LineBreaker_nGetReleaseResultFunc);
+                muplar_line_breaker_release_critical);
         muplar_register_one(
             env, cls, "nComputeLineBreaks", "(J[CJIFIF[FFI)J",
             (void *) Java_android_graphics_text_LineBreaker_nComputeLineBreaks);
         muplar_register_one(
             env, cls, "nGetLineCount", "(J)I",
             (void *)
-                Java_android_graphics_text_LineBreaker_00024Result_nGetLineCount);
+                muplar_line_breaker_count_critical);
         muplar_register_one(
             env, cls, "nGetLineBreakOffset", "(JI)I",
             (void *)
-                Java_android_graphics_text_LineBreaker_00024Result_nGetLineBreakOffset);
+                muplar_line_breaker_offset_critical);
         muplar_register_one(
             env, cls, "nGetLineWidth", "(JI)F",
             (void *)
-                Java_android_graphics_text_LineBreaker_00024Result_nGetLineWidth);
+                muplar_line_breaker_width_critical);
         muplar_register_one(
             env, cls, "nGetLineAscent", "(JI)F",
             (void *)
-                Java_android_graphics_text_LineBreaker_00024Result_nGetLineAscent);
+                muplar_line_breaker_ascent_critical);
         muplar_register_one(
             env, cls, "nGetLineDescent", "(JI)F",
             (void *)
-                Java_android_graphics_text_LineBreaker_00024Result_nGetLineDescent);
+                muplar_line_breaker_descent_critical);
         muplar_register_one(
             env, cls, "nGetLineFlag", "(JI)I",
             (void *)
-                Java_android_graphics_text_LineBreaker_00024Result_nGetLineFlag);
+                muplar_line_breaker_flag_critical);
         muplar_register_one(
             env, cls, "nFinish", "(J)V",
             (void *) Java_android_graphics_text_LineBreaker_nFinish);

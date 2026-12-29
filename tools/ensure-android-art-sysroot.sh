@@ -243,6 +243,7 @@ if [ "$FORCE" = false ] && [ -d "$SYSROOT" ]; then
     ensure_runtime_data_dirs
     install_bootstrap_jar
     install_art_shim
+    zsh "$ROOT_DIR/tools/build-egl-gles-stubs.sh" --sysroot "$SYSROOT"
     install_framework_multidex_boot_jars
 fi
 
@@ -295,6 +296,7 @@ if [ "$FORCE" = false ] &&
     ensure_runtime_data_dirs
     install_bootstrap_jar
     install_art_shim
+    zsh "$ROOT_DIR/tools/build-egl-gles-stubs.sh" --sysroot "$SYSROOT"
     install_framework_multidex_boot_jars
     echo "[android-sysroot] ready: $SYSROOT"
     echo "[android-sysroot] using cached artifact: $ARCHIVE"
@@ -355,6 +357,7 @@ ensure_linker_aliases
 ensure_runtime_data_dirs
 install_bootstrap_jar
 install_art_shim
+zsh "$ROOT_DIR/tools/build-egl-gles-stubs.sh" --sysroot "$SYSROOT"
 install_framework_multidex_boot_jars
 "$ROOT_DIR/tools/check-android-art-sysroot.sh" --sysroot "$SYSROOT"
 

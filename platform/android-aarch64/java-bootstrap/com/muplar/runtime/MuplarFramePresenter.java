@@ -437,7 +437,39 @@ final class MuplarFramePresenter {
             for (int i = 0; i < depth; i++) sb.append("  ");
             sb.append(cls).append(" w=").append(v.getWidth()).append(" h=").append(v.getHeight())
               .append(" vis=").append(v.getVisibility())
-              .append(" x=").append(v.getLeft()).append(" y=").append(v.getTop());
+              .append(" x=").append(v.getLeft()).append(" y=").append(v.getTop())
+              .append(" alpha=").append(v.getAlpha())
+              .append(" translationY=").append(v.getTranslationY());
+            if (v instanceof TextView) {
+                try {
+                    TextView textView = (TextView) v;
+                    CharSequence text = textView.getText();
+                    sb.append(" text=");
+                    appendDebugText(sb, text, 256, 512);
+                    sb.append(" textLength=").append(text == null ? 0 : text.length())
+                      .append(" currentTextColor=")
+                      .append(String.format(java.util.Locale.ROOT, "#%08X",
+                          textView.getCurrentTextColor()))
+                      .append(" textSizePx=").append(textView.getTextSize())
+                      .append(" typeface=");
+                    android.graphics.Typeface typeface = textView.getTypeface();
+                    appendDebugText(sb, typeface == null ? null : typeface.toString(), 128, 256);
+                    sb.append(" maxLines=").append(textView.getMaxLines());
+                    android.text.Layout layout = textView.getLayout();
+                    if (layout != null) {
+                        sb.append(" layout=").append(layout.getClass().getSimpleName())
+                          .append(" lines=").append(layout.getLineCount());
+                        if (layout.getLineCount() > 0) {
+                            sb.append(" firstLine=").append(layout.getLineStart(0))
+                              .append(':').append(layout.getLineEnd(0))
+                              .append(" lineWidth=").append(layout.getLineWidth(0))
+                              .append(" ellipsis=").append(layout.getEllipsisCount(0));
+                        }
+                    }
+                } catch (Throwable error) {
+                    sb.append(" textDebugError=").append(error.getClass().getName());
+                }
+            }
             if (cls.contains("BubbleTextView")) {
                 try {
                     java.lang.reflect.Field fIconSize = v.getClass().getDeclaredField("mIconSize");
@@ -473,5 +505,38 @@ final class MuplarFramePresenter {
                 debugDumpViews(vg.getChildAt(i), depth + 1);
             }
         }
+    }
+
+    private static void appendDebugText(StringBuilder out, CharSequence value,
+                                        int maxChars, int maxEscapedChars) {
+        if (value == null) {
+            out.append("null");
+            return;
+        }
+        out.append('"');
+        int escapedLength = 0;
+        int index = 0;
+        int length = value.length();
+        while (index < length && index < maxChars) {
+            char c = value.charAt(index);
+            String escaped;
+            switch (c) {
+                case '\\': escaped = "\\\\"; break;
+                case '"': escaped = "\\\""; break;
+                case '\n': escaped = "\\n"; break;
+                case '\r': escaped = "\\r"; break;
+                case '\t': escaped = "\\t"; break;
+                default:
+                    escaped = c < 0x20 || c == 0x7f || c == 0x2028 || c == 0x2029
+                        ? String.format(java.util.Locale.ROOT, "\\u%04X", (int) c)
+                        : String.valueOf(c);
+            }
+            if (escapedLength + escaped.length() > maxEscapedChars) break;
+            out.append(escaped);
+            escapedLength += escaped.length();
+            index++;
+        }
+        out.append('"');
+        if (index < length) out.append("(truncated)");
     }
 }

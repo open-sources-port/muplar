@@ -63,6 +63,42 @@ def capture_frame(sysroot, started):
     return {"fresh": False}
 
 
+def thread_snapshots(text):
+    """Read only bounded census metadata; stack frames remain in the log."""
+    snapshots = {}
+    for kind, payload in re.findall(
+            r"\[Muplar/Threads\] (snapshot|thread|snapshot_end) (\{[^\r\n]*\})", text):
+        try:
+            item = json.loads(payload)
+        except (json.JSONDecodeError, TypeError):
+            continue
+        if not isinstance(item, dict):
+            continue
+        identity = item.get("snapshot_id") if kind == "thread" else item.get("id")
+        if not isinstance(identity, int) or isinstance(identity, bool):
+            continue
+        snapshot = snapshots.setdefault(identity, {
+            "snapshot_id": identity, "complete": False, "threads": [], "_ended": False,
+        })
+        if kind == "snapshot":
+            for key in ("wall_time_ms", "uptime_ms", "java_thread_count",
+                        "proc_task_count", "reported_threads", "truncated"):
+                if key in item:
+                    snapshot[key] = item[key]
+        elif kind == "thread":
+            if len(snapshot["threads"]) < 128:
+                snapshot["threads"].append({key: item[key] for key in (
+                    "id", "name", "state", "name_truncated", "reported_frames", "stack_truncated")
+                    if key in item})
+        else:
+            snapshot["_ended"] = True
+    for snapshot in snapshots.values():
+        snapshot["complete"] = (snapshot.pop("_ended")
+                                and "reported_threads" in snapshot
+                                and len(snapshot["threads"]) == snapshot["reported_threads"])
+    return list(snapshots.values())
+
+
 def worker_evidence(text, sysroot):
     workers = []
     for component, process, pid, log in re.findall(
@@ -71,7 +107,10 @@ def worker_evidence(text, sysroot):
         details = ""
         if path.is_file() and path.resolve().is_relative_to(sysroot):
             details = path.read_text(errors="replace")
+        snapshots = thread_snapshots(details)
         workers.append({
+            "thread_snapshot_count": len(snapshots),
+            "thread_snapshots": snapshots,
             "component": component, "process": process, "host_pid": int(pid), "log": log,
             "ready": "[Muplar/Worker] ready package=" in details,
             "application_failures": re.findall(r"Application onCreate failed: ([^\r\n]+)", details),
@@ -88,6 +127,8 @@ def main():
     parser.add_argument("--sysroot", required=True, type=Path)
     parser.add_argument("--timeout", default=25, type=int)
     parser.add_argument("--debug-views", action="store_true")
+    parser.add_argument("--debug-threads", action="store_true",
+                        help="Log bounded Java thread census/stacks without a diagnostic thread")
     parser.add_argument("--service-workers", action="store_true",
                         help="Enable experimental separate service processes in the private daemon")
     parser.add_argument("--fresh-data", action="store_true",
@@ -139,7 +180,11 @@ def main():
         if args.service_workers:
             service_args.extend(["--service-worker-sysroot", str(sysroot),
                                  "--service-worker-runner", str(ROOT / "build/bin/mup")])
-        service = subprocess.Popen(service_args, stdout=service_log, stderr=subprocess.STDOUT)
+        service_env = dict(os.environ)
+        if args.debug_threads:
+            service_env["MUPLAR_DEBUG_THREADS"] = "1"
+        service = subprocess.Popen(service_args, env=service_env,
+                                   stdout=service_log, stderr=subprocess.STDOUT)
         try:
             deadline = time.monotonic() + 5
             while not sock.exists() and time.monotonic() < deadline:
@@ -153,6 +198,8 @@ def main():
                        "/data/local/tmp/muplar/frames/playstore-probe.mhr")
             if args.debug_views:
                 env["MUPLAR_DEBUG_VIEWS"] = "all"
+            if args.debug_threads:
+                env["MUPLAR_DEBUG_THREADS"] = "1"
             with logpath.open("w") as log:
                 observation_started = time.monotonic()
                 process = subprocess.Popen([
@@ -177,7 +224,11 @@ def main():
         finally:
             stop(service)
     text = logpath.read_text(errors="replace")
+    snapshots = thread_snapshots(text)
     result = {
+        "debug_threads": args.debug_threads,
+        "thread_snapshot_count": len(snapshots),
+        "thread_snapshots": snapshots,
         "fresh_data": args.fresh_data,
         "service_workers_enabled": args.service_workers,
         "data_backup": str(data_backup) if data_backup else None,

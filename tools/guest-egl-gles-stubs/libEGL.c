@@ -1,4 +1,7 @@
 #include <stdint.h>
+#ifdef MUPLAR_ANDROID_DRIVER
+#include <dlfcn.h>
+#endif
 
 #if defined(__x86_64__)
 #include <unistd.h>
@@ -63,9 +66,26 @@ uint64_t eglGetError(uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_
     return bridge_call(0x240B, a0, a1, a2, a3, a4, a5, a6, a7);
 }
 
+#ifdef MUPLAR_ANDROID_DRIVER
+void *eglGetProcAddress(const char *name) {
+    if (!name || !((name[0] == 'g' && name[1] == 'l') ||
+                   (name[0] == 'e' && name[1] == 'g' && name[2] == 'l')))
+        return 0;
+    // Resolve only implemented guest wrappers, including their typed float ABI.
+    // Host extension addresses cannot be called directly by an Android guest.
+    void *driver = dlopen("/vendor/lib64/egl/libGLES_muplar.so",
+                          RTLD_NOW | RTLD_LOCAL | RTLD_NOLOAD);
+    if (!driver)
+        return 0;
+    void *address = dlsym(driver, name);
+    dlclose(driver);
+    return address;
+}
+#else
 uint64_t eglGetProcAddress(uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7) {
     return bridge_call(0x2410, a0, a1, a2, a3, a4, a5, a6, a7);
 }
+#endif
 
 uint64_t eglInitialize(uint64_t a0, uint64_t a1, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6, uint64_t a7) {
     return bridge_call(0x2401, a0, a1, a2, a3, a4, a5, a6, a7);

@@ -20,12 +20,10 @@ public final class MuplarLayoutInflater extends LayoutInflater {
 
     public MuplarLayoutInflater(Context context) {
         super(context);
-        installFactory(context);
     }
 
     private MuplarLayoutInflater(LayoutInflater original, Context context) {
         super(original, context);
-        installFactory(context);
     }
 
     @Override
@@ -71,34 +69,6 @@ public final class MuplarLayoutInflater extends LayoutInflater {
             return bootstrap;
         }
         return super.onCreateView(parent, name, attrs);
-    }
-
-    private void installFactory(final Context context) {
-        try {
-            setFactory2(new Factory2() {
-                @Override
-                public View onCreateView(View parent,
-                                         String name,
-                    Context viewContext,
-                    AttributeSet attrs) {
-                    return createBootstrapView(
-                        viewContext != null ? viewContext : context,
-                        name,
-                        attrs);
-                }
-
-                @Override
-                public View onCreateView(String name,
-                                         Context viewContext,
-                                         AttributeSet attrs) {
-                    return createBootstrapView(
-                        viewContext != null ? viewContext : context,
-                        name,
-                        attrs);
-                }
-            });
-        } catch (IllegalStateException ignored) {
-        }
     }
 
     private View createBootstrapView(Context context,

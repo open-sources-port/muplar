@@ -1069,6 +1069,45 @@ public final class MuplarServices {
 
         private Object userManagerValue(Method method, Object[] args) {
             String name = method.getName();
+            if ("isDemoUser".equals(name) || "isGuestUser".equals(name)
+                || "isManagedProfile".equals(name) || "isRestricted".equals(name)
+                || "isQuietModeEnabled".equals(name) || "isCloneProfile".equals(name)) {
+                return Boolean.FALSE;
+            }
+            if ("isUserOfType".equals(name)) {
+                return Boolean.valueOf(args != null && args.length == 2
+                    && args[0] instanceof Number && ((Number) args[0]).intValue() == 0
+                    && "android.os.usertype.full.SYSTEM".equals(args[1]));
+            }
+            if ("getProfileType".equals(name) || "getUserType".equals(name)) {
+                return "android.os.usertype.full.SYSTEM";
+            }
+            if ("getUserName".equals(name)) {
+                return "Owner";
+            }
+            if ("getUserInfo".equals(name) || "getPrimaryUser".equals(name)
+                || "getProfiles".equals(name)) {
+                if ("getUserInfo".equals(name) && (args == null || args.length == 0
+                    || !(args[0] instanceof Number) || ((Number) args[0]).intValue() != 0)) {
+                    return null;
+                }
+                try {
+                    Class<?> userInfo = Class.forName("android.content.pm.UserInfo");
+                    Object info = userInfo.getConstructor(Integer.TYPE, String.class, Integer.TYPE)
+                        .newInstance(Integer.valueOf(0), "Owner", Integer.valueOf(0));
+                    setFieldIfPresent(info, "userType", "android.os.usertype.full.SYSTEM");
+                    setFieldIfPresent(info, "profileGroupId", Integer.valueOf(0));
+                    setFieldIfPresent(info, "serialNumber", Integer.valueOf(0));
+                    if ("getProfiles".equals(name)) {
+                        List<Object> profiles = new ArrayList<>();
+                        profiles.add(info);
+                        return profiles;
+                    }
+                    return info;
+                } catch (ReflectiveOperationException error) {
+                    throw new IllegalStateException("Cannot construct the Owner user record", error);
+                }
+            }
             if ("getProfileIds".equals(name)
                 || "getProfileIdsWithDisabled".equals(name)) {
                 return new int[] { 0 };

@@ -13,7 +13,13 @@ import android.os.IBinder;
 import android.os.Looper;
 import android.os.Parcel;
 import android.os.RemoteException;
+import android.util.AttributeSet;
+import android.view.ContextThemeWrapper;
+import android.view.LayoutInflater;
+import android.view.View;
 import java.io.File;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -27,11 +33,13 @@ public final class MainActivity extends Activity {
     private final ServiceConnection[] initial = new ServiceConnection[2];
     private final IBinder[] initialBinders = new IBinder[2];
     private final int[] initialCalls = new int[2];
+    private final ArrayList<String> activityLifecycle = new ArrayList<>();
+    private boolean activityLifecycleVerified, postCreateSavedNull;
     private volatile boolean failed;
     private volatile IBinder callbackTarget;
     private String initialInstance, killedInstance;
-    private int disconnects, replacementConnections, nullCallbacks, brokenCallbacks, crashCallbacks;
-    private enum Stage { INITIAL, CLEAN_RELEASE, KILL_BIND, WAIT_DEATH, REPLACEMENT, NULL_BIND, BROKEN_BIND, CRASH_BIND, FINISHED }
+    private int disconnects, replacementConnections, nullCallbacks, brokenCallbacks, crashCallbacks, attachBrokenCallbacks;
+    private enum Stage { INITIAL, CLEAN_RELEASE, KILL_BIND, WAIT_DEATH, REPLACEMENT, NULL_BIND, BROKEN_BIND, CRASH_BIND, ATTACH_BROKEN_BIND, FINISHED }
     private Stage stage = Stage.INITIAL;
     private interface Checked { void run() throws Exception; }
 
@@ -65,6 +73,8 @@ public final class MainActivity extends Activity {
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
         check(() -> {
+            SharedState.require(saved == null, "fresh Activity received synthetic saved state");
+            verifyLayoutInflater();
             phase("initial_clients");
             SharedState.require(SharedState.PACKAGE.equals(getPackageName()), "client package wrong");
             SharedState.require(SharedState.PACKAGE.equals(Application.getProcessName()), "client process name wrong");
@@ -73,6 +83,63 @@ public final class MainActivity extends Activity {
             bindInitial(0, false);
             bindInitial(1, true);
         });
+    }
+
+    private void verifyLayoutInflater() {
+        LayoutInflater original = LayoutInflater.from(this);
+        LayoutInflater.Factory originalFactory = original.getFactory();
+        LayoutInflater.Factory2 originalFactory2 = original.getFactory2();
+        SharedState.require(originalFactory == null && originalFactory2 == null,
+            "bootstrap consumed the original inflater's public factory");
+        Context requestedContext = new ContextThemeWrapper(this,
+            android.R.style.Theme_Material_Light_NoActionBar);
+        SharedState.require(requestedContext != original.getContext(),
+            "inflater clone test did not request a distinct context");
+        LayoutInflater clone = original.cloneInContext(requestedContext);
+        SharedState.require(clone != original && clone.getContext() == requestedContext,
+            "inflater clone did not preserve its own requested context");
+        LayoutInflater.Factory2 factory = new LayoutInflater.Factory2() {
+            @Override public View onCreateView(String name, Context context, AttributeSet attrs) {
+                return null;
+            }
+            @Override public View onCreateView(View parent, String name, Context context, AttributeSet attrs) {
+                return null;
+            }
+        };
+        clone.setFactory2(factory);
+        SharedState.require(clone.getFactory2() == factory && clone.getFactory() == factory,
+            "inflater clone did not install the application's public factory");
+        try {
+            clone.setFactory2(factory);
+            throw new AssertionError("inflater accepted a second public factory installation");
+        } catch (IllegalStateException expected) {
+        }
+        SharedState.require(clone.getFactory2() == factory
+            && original.getFactory() == originalFactory
+            && original.getFactory2() == originalFactory2,
+            "cloned inflater factory installation changed another factory");
+        System.out.println("SERVICE_WORKER_LAYOUT_INFLATER_PASS clone=context factory=application second_set=rejected");
+    }
+
+    @Override protected void onStart() {
+        super.onStart();
+        activityLifecycle.add("start");
+    }
+
+    @Override protected void onPostCreate(Bundle saved) {
+        super.onPostCreate(saved);
+        postCreateSavedNull = saved == null;
+        activityLifecycle.add("postcreate");
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        activityLifecycle.add("resume");
+    }
+
+    @Override protected void onPostResume() {
+        super.onPostResume();
+        activityLifecycle.add("postresume");
     }
 
     private Intent intent() { return new Intent("com.muplar.serviceworkersmoke.BIND").setPackage(getPackageName()); }
@@ -100,6 +167,14 @@ public final class MainActivity extends Activity {
     }
 
     private void initialConnected(int index, ComponentName name, IBinder binder) throws Exception {
+        if (!activityLifecycleVerified) {
+            SharedState.require(activityLifecycle.equals(Arrays.asList("start", "postcreate", "resume", "postresume")),
+                "fresh Activity startup callback order wrong: " + activityLifecycle);
+            SharedState.require(postCreateSavedNull, "fresh Activity onPostCreate received synthetic saved state");
+            SharedState.requireActivityCallbacks(this);
+            activityLifecycleVerified = true;
+            System.out.println("SERVICE_WORKER_ACTIVITY_LIFECYCLE_PASS order=" + activityLifecycle);
+        }
         SharedState.require(stage == Stage.INITIAL && ++initialCalls[index] == 1, "initial worker callback duplicated/stale");
         SharedState.require(component(WorkerService.class).equals(name), "worker callback component wrong");
         Info info = query(binder);
@@ -247,19 +322,42 @@ public final class MainActivity extends Activity {
                     SharedState.require(returned.get() && Looper.myLooper() == Looper.getMainLooper(), "service failure callback dispatch wrong");
                     SharedState.require(stage == Stage.CRASH_BIND && ++crashCallbacks == 1, "service failure callback duplicated");
                     SharedState.require(component(CrashWorkerService.class).equals(name), "service failure component wrong");
-                    unbindService(this); stage = Stage.FINISHED;
-                    SharedState.require(callbackCalls.get() == 2 && disconnects == 1 && replacementConnections == 1 && nullCallbacks == 1
-                        && brokenCallbacks == 1 && crashCallbacks == 1, "worker callback/failure counts wrong");
-                    SharedState.require(SharedState.value == 91 && SharedState.serviceCreates == 0,
-                        "worker service/statics leaked into client");
-                    executor.shutdown();
+                    unbindService(this);
                     System.out.println("WORKER_CRASH_FAILED");
-                    System.out.println("SERVICE_WORKERS_SMOKE_PASS process=separate callbacks=remote death=observed rebound=fresh null=delivered startup_failure=rejected lifecycle_failure=rejected");
+                    main.post(() -> check(MainActivity.this::bindAttachBrokenWorker));
                 });
             }
         };
         System.out.println("WORKER_CRASH_REQUESTED");
         SharedState.require(bindService(new Intent().setComponent(component(CrashWorkerService.class)), connection, Context.BIND_AUTO_CREATE), "crashing worker bind was not accepted for asynchronous creation");
+        returned.set(true);
+    }
+
+    private void bindAttachBrokenWorker() {
+        phase("attach_broken_worker"); stage = Stage.ATTACH_BROKEN_BIND;
+        AtomicBoolean returned = new AtomicBoolean();
+        ServiceConnection connection = new ServiceConnection() {
+            @Override public void onServiceConnected(ComponentName name, IBinder binder) { fail(new AssertionError("worker connected after Application.attachBaseContext failure")); }
+            @Override public void onNullBinding(ComponentName name) { fail(new AssertionError("Application.attachBaseContext failure masqueraded as null binding")); }
+            @Override public void onServiceDisconnected(ComponentName name) { fail(new AssertionError("never-connected attach-broken worker reported disconnection")); }
+            @Override public void onBindingDied(ComponentName name) {
+                check(() -> {
+                    SharedState.require(returned.get() && Looper.myLooper() == Looper.getMainLooper(), "attach failure callback dispatch wrong");
+                    SharedState.require(stage == Stage.ATTACH_BROKEN_BIND && ++attachBrokenCallbacks == 1, "attach failure callback duplicated");
+                    SharedState.require(component(AttachBrokenWorkerService.class).equals(name), "attach failure component wrong");
+                    unbindService(this); stage = Stage.FINISHED;
+                    SharedState.require(callbackCalls.get() == 2 && disconnects == 1 && replacementConnections == 1 && nullCallbacks == 1
+                        && brokenCallbacks == 1 && crashCallbacks == 1 && attachBrokenCallbacks == 1, "worker callback/failure counts wrong");
+                    SharedState.require(SharedState.value == 91 && SharedState.serviceCreates == 0,
+                        "worker service/statics leaked into client");
+                    executor.shutdown();
+                    System.out.println("WORKER_ATTACH_BROKEN_FAILED");
+                    System.out.println("SERVICE_WORKERS_SMOKE_PASS process=separate callbacks=remote death=observed rebound=fresh null=delivered startup_failure=rejected lifecycle_failure=rejected attach_failure=rejected");
+                });
+            }
+        };
+        System.out.println("WORKER_ATTACH_BROKEN_REQUESTED");
+        SharedState.require(bindService(new Intent().setComponent(component(AttachBrokenWorkerService.class)), connection, Context.BIND_AUTO_CREATE), "attach-broken worker bind was not accepted for asynchronous startup");
         returned.set(true);
     }
 

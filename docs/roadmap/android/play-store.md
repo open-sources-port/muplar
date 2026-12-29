@@ -1,6 +1,6 @@
 # Google Play Store compatibility plan
 
-Status: **experimental; Play Store does not start successfully or support sign-in yet.**
+Status: **experimental; Play Store startup is blocked by mapping-table exhaustion. Google sign-in is unverified.**
 
 The active application target is Google Play Store from the Open GApps project.
 Launcher3 remains the home-screen and input/rendering regression baseline.
@@ -73,6 +73,42 @@ Play Store initialization succeeds.
 ## 2. Confirmed failures and known gaps
 
 ### Latest isolated startup result
+
+An experimental dedicated-rootfs probe with increased mapping capacity reached
+`com.google.android.finsky.unauthenticated.activity.UnauthenticatedMainActivity`
+and displays the real **Sign in** button. A fresh-data run observed the guest for
+120 seconds without a native crash, guest thread exhaustion, or main-loop failure;
+its background gRPC service worker also became ready. Explanatory text now renders after correcting the line-break result JNI ABI,
+but wrapping is incomplete and the long sentence is clipped. Account sign-in, catalog
+access, downloads, and installation remain unverified; the probe continues to
+report `play_store_support_verified=false`.
+
+Startup fixes include null saved state for fresh activities, complete
+create/start/resume lifecycle callbacks, fail-fast Application attachment,
+attribution contexts, ordinary Owner user queries, an inflater that permits the
+application's factory, and real EGL/GL JNI registration. Android's platform EGL
+wrapper loads Muplar's vendor driver through the existing host ANGLE bridge;
+`tools/build-egl-gles-stubs.sh --sysroot PATH` stages that driver explicitly.
+
+The signed-out activity initially aborted on a 4 KiB anonymous mapping. Runtime
+diagnostics proved its mapping table was full at 4096 entries while both memory
+resource limits were unlimited. An experiment with 8192 entries allowed startup to proceed, but that change
+and its third-party regression were reverted at the user’s request. Third-party
+sources remain unchanged. A solution in Muplar-owned code is still needed.
+
+The API 35 framework marks line-break result accessors `@CriticalNative`, so
+their registered C entry points must omit `JNIEnv` and `jclass`. Correcting that
+ABI restores nonempty `StaticLayout` line offsets and widths. The worker fixture
+asserts that a real nonempty layout retains all its characters; all seven worker
+cases pass with this assertion enabled. The experimental 120-second UI probe and worker cleanup passed with no
+temporary allocation logging, but depended on the reverted capacity increase.
+
+Evidence is stored locally in `build/opengapps/critical-layout-result.json`,
+`build/opengapps/playstore-probe.png`, and `build/android-many-mappings-test.log`.
+The seven-worker lifecycle regression also passed; see
+`build/critical-layout-worker-regression.json`.
+
+The following sections record earlier startup failures and implemented steps.
 
 The initial signature-verified probe failed because the `account` system
 service was missing, followed by a null `Point` during display-size discovery.

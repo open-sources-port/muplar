@@ -32,6 +32,7 @@ public final class ArtApkMain {
 
         try {
             prepareMainLooper();
+            MuplarThreadDiagnostics.install();
             FrameworkDeviceController.start();
             installActivityThreadForFramework(packageName);
             ClassLoader loader = createApkClassLoader(apkPath, packageName);
@@ -62,6 +63,7 @@ public final class ArtApkMain {
                 attachMainThread(activityObj);
                 attachInstrumentation(activityObj);
                 attachFragmentHost(activityObj);
+                android.os.IBinder token = attachToken(activityObj);
 
                 // Call onCreate lifecycle method using reflection
                 try {
@@ -77,12 +79,13 @@ public final class ArtApkMain {
                     }
                     if (onCreateMethod != null) {
                         onCreateMethod.setAccessible(true);
-                        Class<?> bundleClass = Class.forName("android.os.Bundle", false, loader);
-                        Object bundleObj = bundleClass.getDeclaredConstructor().newInstance();
-                        onCreateMethod.invoke(activityObj, bundleObj);
+                        // A new Activity has no saved instance state. An empty
+                        // Bundle incorrectly selects application restore paths.
+                        dispatchActivityLifecycle(activityObj, "dispatchActivityPreCreated", true);
+                        onCreateMethod.invoke(activityObj, new Object[] {null});
+                        dispatchActivityLifecycle(activityObj, "dispatchActivityPostCreated", true);
                         System.out.println("[Muplar/ART] onCreate completed successfully");
                         driveActivityLifecycle(activityObj, activityClass, loader);
-                        android.os.IBinder token = attachToken(activityObj);
                         FrameworkDeviceController.registerActivity(activityObj,
                             packageName, activityClassName, activityClass, token);
                         disableInteractionJankMonitor();
@@ -141,6 +144,7 @@ public final class ArtApkMain {
             attachMainThread(activityObj);
             attachInstrumentation(activityObj);
             attachFragmentHost(activityObj);
+            android.os.IBinder token = attachToken(activityObj);
 
             java.lang.reflect.Method onCreateMethod = null;
             Class<?> current = activityClass;
@@ -156,12 +160,11 @@ public final class ArtApkMain {
             }
             if (onCreateMethod != null) {
                 onCreateMethod.setAccessible(true);
-                Object bundleObj = Class.forName("android.os.Bundle", false, loader)
-                    .getDeclaredConstructor().newInstance();
-                onCreateMethod.invoke(activityObj, bundleObj);
+                dispatchActivityLifecycle(activityObj, "dispatchActivityPreCreated", true);
+                onCreateMethod.invoke(activityObj, new Object[] {null});
+                dispatchActivityLifecycle(activityObj, "dispatchActivityPostCreated", true);
             }
             driveActivityLifecycle(activityObj, activityClass, loader);
-            android.os.IBinder token = attachToken(activityObj);
             FrameworkDeviceController.registerActivityForTab(tabIdentifier,
                 apkPath, packageName, activityClassName, activityObj,
                 activityClass, token);
@@ -520,12 +523,14 @@ public final class ArtApkMain {
                                                Class<?> activityClass,
                                                ClassLoader loader)
         throws Exception {
+        dispatchActivityLifecycle(activityObj, "dispatchActivityPreStarted", false);
         java.lang.reflect.Method onStart =
             findLifecycleMethod(activityClass, "onStart");
         if (onStart != null) {
             onStart.setAccessible(true);
             onStart.invoke(activityObj);
         }
+        dispatchActivityLifecycle(activityObj, "dispatchActivityPostStarted", false);
 
         try {
             java.lang.reflect.Method onPostCreate =
@@ -533,20 +538,19 @@ public final class ArtApkMain {
                     Class.forName("android.os.Bundle", false, loader));
             if (onPostCreate != null) {
                 onPostCreate.setAccessible(true);
-                Object bundleObj = Class.forName("android.os.Bundle", false, loader)
-                    .getDeclaredConstructor().newInstance();
-                onPostCreate.invoke(activityObj, bundleObj);
+                onPostCreate.invoke(activityObj, new Object[] {null});
             }
         } catch (NoSuchMethodException ignored) {
         }
 
-        java.lang.reflect.Method onResume =
-            findLifecycleMethod(activityClass, "onResume");
-        if (onResume != null) {
-            onResume.setAccessible(true);
-            onResume.invoke(activityObj);
-        }
-        System.out.println("[Muplar/ART] onStart/onResume completed successfully");
+        dispatchActivityLifecycle(activityObj, "dispatchActivityPreResumed", false);
+        ((android.app.Instrumentation) getField(activityObj, "mInstrumentation"))
+            .callActivityOnResume((android.app.Activity) activityObj);
+        java.lang.reflect.Method onPostResume = findLifecycleMethod(activityClass, "onPostResume");
+        onPostResume.setAccessible(true);
+        onPostResume.invoke(activityObj);
+        dispatchActivityLifecycle(activityObj, "dispatchActivityPostResumed", false);
+        System.out.println("[Muplar/ART] onStart/onResume/onPostResume completed successfully");
 
         try {
             Object decor = getField(activityObj, "mDecor");
@@ -602,6 +606,21 @@ public final class ArtApkMain {
             System.err.println("[Muplar/ART] failed to invoke makeVisible: " + t.getMessage());
             t.printStackTrace();
         }
+    }
+
+    private static void dispatchActivityLifecycle(Object activity, String event, boolean savedState)
+            throws Exception {
+        java.lang.reflect.Method method;
+        try {
+            method = savedState ? android.app.Activity.class.getDeclaredMethod(event, android.os.Bundle.class)
+                : android.app.Activity.class.getDeclaredMethod(event);
+        } catch (NoSuchMethodException unavailable) {
+            if (android.os.Build.VERSION.SDK_INT >= 29) throw unavailable;
+            return;
+        }
+        method.setAccessible(true);
+        if (savedState) method.invoke(activity, new Object[] {null});
+        else method.invoke(activity);
     }
 
     private static java.lang.reflect.Method findLifecycleMethod(
@@ -831,6 +850,7 @@ public final class ArtApkMain {
                 + (cause != null ? cause.getClass().getName() + ": " + cause.getMessage() : t.getMessage()));
             if (cause != null) cause.printStackTrace(System.err);
             else t.printStackTrace(System.err);
+            throw new IllegalStateException("Application initialization failed", cause != null ? cause : t);
         }
     }
 
@@ -839,7 +859,7 @@ public final class ArtApkMain {
                                             ClassLoader loader,
                                             String applicationClass)
         throws Exception {
-        return createApplication(packageName, context, loader, applicationClass, false);
+        return createApplication(packageName, context, loader, applicationClass, true);
     }
 
     static Object createWorkerApplication(String packageName, MuplarContext context, ClassLoader loader)
@@ -898,26 +918,30 @@ public final class ArtApkMain {
     }
 
     private static void attachApplicationBaseContext(Object application,
-                                                     Object context) {
+                                                     Object context) throws Exception {
         try {
-            try {
-                java.lang.reflect.Method attachBaseContext =
-                    Class.forName("android.content.ContextWrapper")
-                        .getDeclaredMethod(
-                            "attachBaseContext",
-                            Class.forName("android.content.Context"));
-                attachBaseContext.setAccessible(true);
-                attachBaseContext.invoke(application, context);
-            } catch (Throwable ignored) {
-                try {
-                    setField(application, "mBase", context);
-                } catch (Throwable ignoredField) {
-                }
+            if (!(application instanceof android.content.ContextWrapper)) {
+                throw new IllegalStateException("Application is not a ContextWrapper");
             }
-            setField(application, "mBase", context);
+            android.content.ContextWrapper wrapper =
+                (android.content.ContextWrapper) application;
+            if (wrapper.getBaseContext() == context) return;
+            java.lang.reflect.Method attachBaseContext =
+                android.content.ContextWrapper.class.getDeclaredMethod(
+                    "attachBaseContext", android.content.Context.class);
+            attachBaseContext.setAccessible(true);
+            attachBaseContext.invoke(application, context);
         } catch (Throwable t) {
-            System.err.println("[Muplar/ART] application base attach failed: "
-                + t.getClass().getName() + ": " + t.getMessage());
+            Throwable cause = t instanceof java.lang.reflect.InvocationTargetException
+                && ((java.lang.reflect.InvocationTargetException) t).getCause() != null
+                    ? ((java.lang.reflect.InvocationTargetException) t).getCause()
+                    : t;
+            System.err.println("[Muplar/ART] Application attachBaseContext failed class="
+                + application.getClass().getName() + ": " + cause);
+            cause.printStackTrace(System.err);
+            if (cause instanceof Error) throw (Error) cause;
+            if (cause instanceof Exception) throw (Exception) cause;
+            throw new IllegalStateException("Application attachBaseContext failed", cause);
         }
     }
 

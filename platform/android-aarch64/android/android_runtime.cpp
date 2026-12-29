@@ -125,7 +125,7 @@ const char *default_android_property(std::string_view name)
         return "false";
     if (name == "ro.property_service.version")
         return "2";
-    if (name == "ro.hardware")
+    if (name == "ro.hardware" || name == "ro.hardware.egl")
         return "muplar";
     if (name == "persist.sys.dalvik.vm.lib.2")
         return "libart.so";

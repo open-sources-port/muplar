@@ -5,6 +5,14 @@ ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 BUILD_DIR="${ROOT_DIR}/build"
 STUBS_DIR="${ROOT_DIR}/tools/guest-egl-gles-stubs"
 OUTPUT_DIR="${BUILD_DIR}/bin"
+DRIVER_SYSROOT=""
+if [ "$#" -gt 0 ]; then
+    if [ "$#" -ne 2 ] || [ "$1" != "--sysroot" ]; then
+        echo "Usage: $0 [--sysroot PATH]" >&2
+        exit 2
+    fi
+    DRIVER_SYSROOT="$2"
+fi
 
 if [ -z "$ANDROID_NDK_HOME" ]; then
     ANDROID_NDK_HOME="/opt/homebrew/share/android-ndk"
@@ -55,3 +63,11 @@ echo "Compiling guest x86_64 libGLESv2.so..."
 "$STRIP" "$OUTPUT_DIR/x86_64/libGLESv2.so"
 
 echo "Successfully built guest AArch64 and x86_64 EGL/GLESv2 stubs."
+
+# Android's platform libEGL loads a vendor driver; preserve its wrapper library.
+if [ -n "$DRIVER_SYSROOT" ]; then
+    mkdir -p "$DRIVER_SYSROOT/vendor/lib64/egl"
+    "$CC_ARM64" -shared -fPIC -DMUPLAR_ANDROID_DRIVER -Wl,-soname,libGLES_muplar.so \
+        -o "$DRIVER_SYSROOT/vendor/lib64/egl/libGLES_muplar.so" \
+        "$STUBS_DIR/libEGL.c" "$STUBS_DIR/libGLESv2.c" -ldl
+fi

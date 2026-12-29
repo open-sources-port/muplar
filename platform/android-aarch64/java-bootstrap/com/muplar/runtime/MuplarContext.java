@@ -265,6 +265,47 @@ public final class MuplarContext extends ContextWrapper {
     }
 
     @Override
+    public Context createAttributionContext(String attributionTag) {
+        return new AttributedContext(this, attributionTag);
+    }
+
+    private static final class AttributedContext extends ContextWrapper {
+        private final String attributionTag;
+        private final AttributionSource attributionSource;
+        private final ContentResolver contentResolver;
+
+        AttributedContext(Context base, String attributionTag) {
+            super(base);
+            this.attributionTag = attributionTag;
+            this.attributionSource = new AttributionSource.Builder(base.getAttributionSource())
+                .setAttributionTag(attributionTag)
+                .build();
+            // ContentResolver reads attribution from its context for provider calls.
+            this.contentResolver = new MuplarContentResolver(this);
+        }
+
+        @Override
+        public String getAttributionTag() {
+            return attributionTag;
+        }
+
+        @Override
+        public AttributionSource getAttributionSource() {
+            return attributionSource;
+        }
+
+        @Override
+        public ContentResolver getContentResolver() {
+            return contentResolver;
+        }
+
+        @Override
+        public Context createAttributionContext(String attributionTag) {
+            return new AttributedContext(getBaseContext(), attributionTag);
+        }
+    }
+
+    @Override
     public ClassLoader getClassLoader() {
         return classLoader;
     }
@@ -1722,6 +1763,16 @@ public final class MuplarContext extends ContextWrapper {
                             }
                             return profiles;
                         }
+                        if ("getPrimaryUser".equals(name) || "getUserInfo".equals(name)) {
+                            if ("getUserInfo".equals(name) && (args == null || args.length == 0
+                                || !(args[0] instanceof Number) || ((Number) args[0]).intValue() != 0)) {
+                                return null;
+                            }
+                            return buildUserInfo();
+                        }
+                        if ("getUserName".equals(name)) {
+                            return "Owner";
+                        }
                         if ("getProfileIds".equals(name) ||
                             "getProfileIdsWithDisabled".equals(name)) {
                             return new int[] { 0 };
@@ -1732,8 +1783,18 @@ public final class MuplarContext extends ContextWrapper {
                         if ("getUserSerialNumber".equals(name)) {
                             return Integer.valueOf(0);
                         }
-                        if ("getProfileType".equals(name)) {
+                        if ("getProfileType".equals(name) || "getUserType".equals(name)) {
                             return "android.os.usertype.full.SYSTEM";
+                        }
+                        if ("isDemoUser".equals(name) || "isGuestUser".equals(name)
+                            || "isManagedProfile".equals(name) || "isRestricted".equals(name)
+                            || "isQuietModeEnabled".equals(name) || "isCloneProfile".equals(name)) {
+                            return Boolean.FALSE;
+                        }
+                        if ("isUserOfType".equals(name)) {
+                            return Boolean.valueOf(args != null && args.length == 2
+                                && args[0] instanceof Number && ((Number) args[0]).intValue() == 0
+                                && "android.os.usertype.full.SYSTEM".equals(args[1]));
                         }
                         if ("isUserRunning".equals(name) || "isUserUnlocked".equals(name)) {
                             return Boolean.TRUE;

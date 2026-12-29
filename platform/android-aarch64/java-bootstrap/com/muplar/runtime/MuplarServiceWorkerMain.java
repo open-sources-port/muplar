@@ -45,6 +45,7 @@ public final class MuplarServiceWorkerMain {
         ArtApkMain.loadSystemFontMap();
         MuplarServices.install();
         ArtApkMain.prepareMainLooper();
+        MuplarThreadDiagnostics.install();
         ArtApkMain.installActivityThreadForFramework(pkg, process);
         ClassLoader loader = ArtApkMain.createApkClassLoader(apk, pkg);
         Thread.currentThread().setContextClassLoader(loader);
