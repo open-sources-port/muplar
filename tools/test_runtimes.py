@@ -62,8 +62,20 @@ class RuntimeTests(unittest.TestCase):
             for version in ("0.0.1", "1.0.0", "12.34.567"):
                 with self.subTest(name=name, version=version):
                     tag = runtimes.runtime_tag(name, version)
-                    self.assertEqual(tag, f"{name}-runtime-{version}")
+                    prefix = "jdk-runtime-25" if name == "jdk" else f"{name}-runtime"
+                    self.assertEqual(tag, f"{prefix}-{version}")
                     self.assertTrue(runtimes.valid_tag(name, tag))
+
+    def test_jdk_major_is_applied_once(self):
+        for value in ("1.0.0", "25-1.0.0"):
+            self.assertEqual(runtimes.runtime_tag("jdk", value), "jdk-runtime-25-1.0.0")
+        for value in ("21-1.0.0", "25-25-1.0.0", "25-1.0", "25-1.0.01"):
+            with self.assertRaises(ValueError):
+                runtimes.runtime_tag("jdk", value)
+        self.assertTrue(runtimes.valid_tag("jdk", "jdk-runtime-1.0.0"))
+        self.assertTrue(runtimes.valid_tag("jdk", "jdk-runtime-21-1.0.0"))
+        self.assertFalse(runtimes.valid_tag("jdk", "jdk-runtime-25-25-1.0.0"))
+        self.assertFalse(runtimes.valid_tag("wine", "wine-runtime-25-1.0.0"))
 
     def test_invalid_package_versions(self):
         for version in ("001", "1.2", "v1.2.3", "1.2.03", "1.2.3.4", "1.2.3-dev", ""):

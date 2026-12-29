@@ -118,9 +118,14 @@ headers. The macOS build runs the pinned `java`, `javac` and `jar` launchers.
 New archives use `muplar-jdk-runtime-macos-arm64.tar.gz`. The existing
 `1.0.0` release retains its original filename.
 
-To pin the published JDK package,
-run **Open runtime lockfile PR** with component `jdk` and version `1.0.0`.
-The Java major version is omitted from this input. The resolver still reads
+Enter `1.0.0` to publish `jdk-runtime-25-1.0.0`. The workflow uses
+`JDK_MAJOR` in `tools/runtimes.py` for the tag, Temurin download and archive
+checks. An explicit `25-1.0.0` produces the same tag. A mismatched major
+is rejected before downloading anything.
+
+**Open runtime lockfile PR** uses the same convention for JDK packages.
+For the earlier unprefixed release, enter the exact tag `jdk-runtime-1.0.0`.
+The resolver still reads
 the two original tags, `wine-runtime-001` and `jdk-runtime-21-001`.
 
 ## Publishing a library

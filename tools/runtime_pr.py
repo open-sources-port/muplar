@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 import subprocess
 
-from runtimes import FILES, runtime_tag
+from runtimes import FILES, runtime_tag, valid_tag
 
 LOCK = "runtimes.lock.json"
 
@@ -49,7 +49,11 @@ def updated_lock(original, name, entry):
 
 
 def propose(name, version, base):
-    tag = runtime_tag(name, version)
+    # The JDK publisher passes the exact tag, including its Java major.
+    if name == "jdk" and valid_tag(name, version):
+        tag = version
+    else:
+        tag = runtime_tag(name, version)
     entry = release_entry(name, tag)
     original = Path(LOCK).read_text()
     updated = updated_lock(original, name, entry)

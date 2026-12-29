@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'New package version only (e.g. 1.0.1). Omit the Java version. For an existing release, use Open runtime lockfile PR.'
+        description: 'Package version (e.g. 1.0.0). The JDK major is added automatically.'
         required: true
         type: string
       create_pr:
@@ -24,20 +24,28 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
     env:
-      JDK_MAJOR: '25'
       ARCHIVE: muplar-jdk-runtime-macos-arm64.tar.gz
 
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
 
-      - name: Validate package version
+      - name: Resolve JDK major and package tag
+        id: version
         env:
           VERSION: ${{ inputs.version }}
         run: |
           tag=$(python3 tools/runtimes.py tag jdk --version "$VERSION")
-          echo "TAG=$tag" >> "$GITHUB_ENV"
+          version=${tag#jdk-runtime-}
+          {
+            echo "JDK_MAJOR=${version%%-*}"
+            echo "TAG=$tag"
+          } >> "$GITHUB_ENV"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "Publishing $tag"
 
       - name: Download Temurin for macOS ARM64
         run: |
@@ -88,4 +96,4 @@ jobs:
     uses: ./.github/workflows/runtime-lock-pr.yml
     with:
       component: jdk
-      version: ${{ inputs.version }}
+      version: ${{ needs.build-jdk-runtime.outputs.tag }}

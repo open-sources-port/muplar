@@ -62,19 +62,36 @@ def validate(path, name):
             raise ValueError(f"{name} package does not match the submodule or build recipe")
 
 
+JDK_MAJOR = "25"
 VERSION = re.compile(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}")
 LEGACY_TAGS = {"wine": "wine-runtime-001", "jdk": "jdk-runtime-21-001"}
 
 
 def runtime_tag(name, version):
+    if name == "jdk":
+        major, separator, package = version.partition("-")
+        if separator:
+            if major != JDK_MAJOR:
+                raise ValueError(f"Expected JDK {JDK_MAJOR}. Enter only the package version, e.g. 1.0.0")
+            version = package
     if not VERSION.fullmatch(version):
         raise ValueError("Expected MAJOR.MINOR.PATCH, e.g. 1.0.0")
+    if name == "jdk":
+        return f"jdk-runtime-{JDK_MAJOR}-{version}"
     return f"{name}-runtime-{version}"
 
 
 def valid_tag(name, tag):
     prefix = f"{name}-runtime-"
-    return tag.startswith(prefix) and VERSION.fullmatch(tag[len(prefix):]) is not None
+    if not tag.startswith(prefix):
+        return False
+    version = tag[len(prefix):]
+    # Allow restoring older Java majors and releases predating the major prefix.
+    if name == "jdk" and "-" in version:
+        major, version = version.split("-", 1)
+        if not re.fullmatch(r"[1-9][0-9]*", major):
+            return False
+    return VERSION.fullmatch(version) is not None
 
 
 def restore(build, name, entry):

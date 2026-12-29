@@ -17,7 +17,7 @@ on:
         options: [angle, elfuse, wayland, wine, jdk]
         required: true
       version:
-        description: 'Existing package version, e.g. 1.0.0'
+        description: 'Existing package version, e.g. 1.0.0, or an exact JDK tag for older releases'
         type: string
         required: true
 

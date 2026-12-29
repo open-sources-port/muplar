@@ -25,10 +25,20 @@ class ReleaseTests(unittest.TestCase):
         for name in ("wine", "jdk", "angle", "elfuse", "wayland"):
             arch = "arm64-x86_64" if name == "wine" else "arm64"
             asset = f"muplar-{name}-runtime-macos-{arch}.tar.gz"
-            tag = f"{name}-runtime-1.0.0"
+            tag = "jdk-runtime-25-1.0.0" if name == "jdk" else f"{name}-runtime-1.0.0"
             with self.subTest(name=name), patch.object(pr, "run", side_effect=[
                     release(tag, asset), f"{SHA}  {asset}"]):
                 self.assertEqual(pr.release_entry(name, tag), dict(tag=tag, asset=asset, sha256=SHA))
+
+    def test_jdk_pr_tag_selection(self):
+        for value, expected in [("1.0.0", "jdk-runtime-25-1.0.0"),
+                                ("25-1.0.0", "jdk-runtime-25-1.0.0"),
+                                ("jdk-runtime-25-1.0.0", "jdk-runtime-25-1.0.0"),
+                                ("jdk-runtime-1.0.0", "jdk-runtime-1.0.0")]:
+            with self.subTest(value=value), patch.object(pr, "release_entry", side_effect=LookupError) as lookup:
+                with self.assertRaises(LookupError):
+                    pr.propose("jdk", value, "main")
+                lookup.assert_called_once_with("jdk", expected)
 
     def test_original_jdk_asset_name(self):
         tag = "jdk-runtime-1.0.0"
