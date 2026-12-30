@@ -7,7 +7,11 @@
       "sha256": "7ed481e33105f21ec54500806eb7bdfbb5551507db963e794c044672bc82a624"
     },
     "elfuse": null,
-    "wayland": null,
+    "wayland": {
+      "tag": "wayland-runtime-1.0.0",
+      "asset": "muplar-wayland-runtime-macos-arm64.tar.gz",
+      "sha256": "4fdd8cadfd94a2b5620aad627690dd8dfae3d7f98fd725a9893cae82a8593ec9"
+    },
     "wine": {
       "tag": "wine-runtime-1.1.0",
       "asset": "muplar-wine-runtime-macos-arm64-x86_64.tar.gz",
