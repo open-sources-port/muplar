@@ -146,7 +146,8 @@ def stage_native(build, name, stage):
     else:
         shutil.copy2(src / "target/release/libmuplar_wayland.a", lib)
     for binary in lib.iterdir():
-        subprocess.run(["lipo", "-verify_arch", "arm64", binary], check=True)
+        # Xcode 16 treats every argument after -verify_arch as an architecture.
+        subprocess.run(["lipo", binary, "-verify_arch", "arm64"], check=True)
     (stage / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
     validate(stage, name)
 

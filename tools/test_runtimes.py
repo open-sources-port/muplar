@@ -34,6 +34,18 @@ class RuntimeTests(unittest.TestCase):
     def restore(self):
         return runtimes.restore(self.build, "angle", self.entry)
 
+    def test_lipo_takes_library_before_architectures(self):
+        src = self.build / "third_party/muplar-wayland/target/release"
+        src.mkdir(parents=True)
+        library = "libmuplar_wayland.a"
+        (src / library).write_bytes(b"fixture")
+        stage = self.build / "package"
+        with patch.object(runtimes, "ROOT", self.build), \
+                patch.object(runtimes, "identity", return_value={"revision": "abc"}), \
+                patch("subprocess.check_output", return_value="abc"), patch("subprocess.run") as run:
+            runtimes.stage_native(self.build, "wayland", stage)
+        run.assert_called_once_with(["lipo", stage / "lib" / library, "-verify_arch", "arm64"], check=True)
+
     def test_cached_restore_and_revalidation(self):
         path = self.restore()
         self.assertEqual(self.restore(), path)
