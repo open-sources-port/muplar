@@ -146,6 +146,23 @@ if grep -qi "vulkan.*no" config.log; then
     exit 1
 fi
 
+# Keep configure's compiler probes unchanged. Homebrew supplies wrappers for
+# Clang and both MinGW targets that Wine invokes directly from its Makefile.
+if [ "${MUPLAR_WINE_CCACHE:-0}" = 1 ]; then
+    wrappers="${BREW_PREFIX}/opt/ccache/libexec"
+    for compiler in clang clang++ i686-w64-mingw32-gcc x86_64-w64-mingw32-gcc; do
+        if [ ! -x "$wrappers/$compiler" ]; then
+            echo "ERROR: Missing $wrappers/$compiler. Install Intel Homebrew ccache." >&2
+            exit 1
+        fi
+    done
+    export PATH="$wrappers:$PATH"
+    if [ "${GITHUB_ACTIONS:-}" = true ]; then
+        ccache --zero-stats
+    fi
+    trap 'ccache --show-stats || true' EXIT
+fi
+
 echo "== build_windows_compat: running make =="
 make -j"$(sysctl -n hw.logicalcpu)"
 

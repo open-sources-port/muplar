@@ -167,7 +167,71 @@ Application tags such as `v0.2.0-dev.1`, `v0.2.0-beta.1` and `v0.2.0-rc.1`
 create pre-releases. A plain version such as `v0.2.0` creates a regular
 release. Publishing workflows fail if the GitHub release already exists.
 
+### Retry a Wine release
+
+The macOS job builds Wine and DXMT and saves the archive and checksum for
+30 days. The Ubuntu `publish` job verifies the checksum and creates the
+pre-release. If publication fails, check the error and whether GitHub already
+created a draft or release. After resolving the issue, choose **Re-run failed
+jobs** while the artifact is available. The successful macOS job is reused.
+The optional lockfile job runs after publication.
+
+### Recover a stored runtime on GitHub
+
+Use **Publish existing runtime** on the default branch. Enter the original
+Actions run ID (the number after `/runs/`), component and package version.
+For example, run `52655492323`, `wine`, `1.1.0` targets `wine-runtime-1.1.0`.
+Leave the lockfile PR enabled only if GitHub Actions may open PRs.
+The source must be a completed manual build on the default branch with an
+unexpired artifact. A failed publication is fine. The Ubuntu runner downloads
+the artifact, checks the files and SHA-256, and publishes a pre-release at the
+source commit. It does not rebuild or overwrite a published release.
+
+Wine and JDK artifact names omit the version, so confirm the original version
+in the build log. For JDK, check that the original Java major still matches
+`JDK_MAJOR` in `tools/runtimes.py`. Native artifacts must match the requested tag.
+
+Wine publication and recovery use the built-in token unless the repository
+secret `RELEASE_TOKEN` is set. If the built-in token cannot publish, use a
+token scoped to this repository with release and tag creation access. The
+secret is only passed to the publishing step. Lockfile PRs still use the
+built-in token.
+
+For a local CLI alternative, download the
+`muplar-wine-runtime` artifact and extract the outer ZIP. From the directory
+containing the two files, use an authenticated GitHub CLI with release access.
+Set `TAG` to the intended runtime tag and `SHA` to the source commit checked
+out in that run. Verify any existing tag points to that commit.
+
+```bash
+archive=muplar-wine-runtime-macos-arm64-x86_64.tar.gz
+shasum -a 256 -c "$archive.sha256" &&
+  gh release create "${TAG:?}" "$archive" "$archive.sha256" \
+    --repo open-sources-port/muplar --target "${SHA:?}" \
+    --title "Muplar $TAG" --prerelease --latest=false
+```
+
+For a release already created without assets, use `gh release upload` with
+the same tag and both verified files. After manual publication, run **Open
+runtime lockfile PR** separately if you want to adopt the version.
+
 ### Wine build dependencies
+
+The Wine workflow saves `build/wine-prefix` after Wine installs and before
+DXMT modifies it. An exact cache hit skips Wine compilation and still builds
+DXMT. A change to Wine's revision, build script, CMake recipe, workflow,
+runner architecture, macOS, Xcode, SDK or Homebrew pins invalidates the key.
+On a miss, CI restores up to 2 GB of cached Wine compiler output from the
+same toolchain. Intel Homebrew's `ccache` wraps Clang and both MinGW targets
+during Make. It checks each compilation separately, so a Wine update can reuse
+unchanged objects. Configuration, linking, installation and DXMT still run.
+The first build with an empty compiler cache populates it. Check **Build Wine**
+for the cache hit and miss counts. A prefix hit skips the compiler cache entirely.
+
+Local builds keep their existing behavior by default. To opt in, install
+`arch -x86_64 /usr/local/bin/brew install ccache` and set
+`MUPLAR_WINE_CCACHE=1` when running a Wine source build. An existing
+`build/wine-prefix/bin/wine` still skips compilation.
 
 The Wine workflow pins Intel Homebrew and its formula repository so Rosetta
 can install prebuilt packages. Native ARM64 CMake and Ninja use the runner's

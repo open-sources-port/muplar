@@ -13,7 +13,7 @@ on:
         default: true
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: wine-runtime-${{ inputs.version }}
@@ -23,6 +23,8 @@ jobs:
   build-wine-runtime:
     runs-on: macos-15
     timeout-minutes: 360
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
 
     env:
       DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
@@ -41,11 +43,12 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Validate package version
+        id: version
         env:
           VERSION: ${{ inputs.version }}
         run: |
           tag=$(python3 tools/runtimes.py tag wine --version "$VERSION")
-          echo "TAG=$tag" >> "$GITHUB_ENV"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
       - name: Fetch Wine and DXMT sources
         run: |
@@ -120,7 +123,7 @@ jobs:
 
           # Wine uses Apple Clang and MinGW. DXMT needs only LLVM 15.
           formulae=(
-            bison flex pkgconf mingw-w64 freetype gettext gnutls zlib bzip2
+            bison flex pkgconf ccache mingw-w64 freetype gettext gnutls zlib bzip2
             libpng sdl2 meson llvm@15 vulkan-headers vulkan-loader molten-vk
           )
           brew_x86 install --force-bottle "${formulae[@]}"
@@ -141,8 +144,50 @@ jobs:
           SCRIPT=$ROOT_DIR/tools/configure-build.sh
           zsh "$SCRIPT"
 
+      - name: Identify Wine sources and toolchain
+        id: wine
+        shell: bash
+        run: |
+          set -euo pipefail
+          revision=$(git -C third_party/wine rev-parse HEAD)
+          toolchain=$({
+            sw_vers -productVersion
+            xcodebuild -version
+            xcrun --show-sdk-version
+            echo "$WINE_BREW_REV $WINE_CORE_REV"
+          } | shasum -a 256 | cut -d ' ' -f1)
+          recipe=$(shasum -a 256 tools/build-wine-x86_64.sh cmake/Wine.cmake .github/workflows/build-wine-runtime.yml |
+            shasum -a 256 | cut -d ' ' -f1)
+          {
+            echo "key=wine-prefix-$RUNNER_ARCH-$revision-$toolchain-$recipe"
+            echo "compiler=wine-ccache-v1-$RUNNER_ARCH-$toolchain-"
+            echo "source=$revision-$recipe"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Restore Wine before installing DXMT
+        id: prefix
+        uses: actions/cache/restore@v4
+        with:
+          path: build/wine-prefix
+          key: ${{ steps.wine.outputs.key }}
+
+      # Reuse unchanged objects across Wine revisions with the same toolchain.
+      - name: Restore Wine compiler cache
+        if: steps.prefix.outputs.cache-hit != 'true'
+        id: objects
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/wine-ccache
+          key: ${{ steps.wine.outputs.compiler }}${{ steps.wine.outputs.source }}
+          restore-keys: ${{ steps.wine.outputs.compiler }}
+
       - name: Build Wine
         shell: bash
+        env:
+          MUPLAR_WINE_CCACHE: "1"
+          CCACHE_DIR: ${{ runner.temp }}/wine-ccache
+          CCACHE_MAXSIZE: 2G
+          CCACHE_COMPILERCHECK: content
         run: |
           set -euo pipefail
 
@@ -160,7 +205,22 @@ jobs:
             exit 1
           }
 
-          "${ROOT_DIR}/build/wine-prefix/bin/wine" --version || true
+          "${ROOT_DIR}/build/wine-prefix/bin/wine" --version
+
+      # Save now, before DXMT modifies the prefix, even if a later job fails.
+      - name: Cache standalone Wine installation
+        if: steps.prefix.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: build/wine-prefix
+          key: ${{ steps.wine.outputs.key }}
+
+      - name: Save Wine compiler cache
+        if: steps.prefix.outputs.cache-hit != 'true' && steps.objects.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/wine-ccache
+          key: ${{ steps.wine.outputs.compiler }}${{ steps.wine.outputs.source }}
 
       - name: Build DXMT
         shell: bash
@@ -214,20 +274,39 @@ jobs:
           path: |
             dist/muplar-wine-runtime-macos-arm64-x86_64.tar.gz
             dist/muplar-wine-runtime-macos-arm64-x86_64.tar.gz.sha256
+          compression-level: 0
           retention-days: 30
           if-no-files-found: error
 
-      - name: Publish versioned runtime
+  publish:
+    needs: build-wine-runtime
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download Wine runtime from this run
+        uses: actions/download-artifact@v4
+        with:
+          name: muplar-wine-runtime
+          path: dist
+
+      - name: Verify and publish versioned runtime
+        working-directory: dist
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.build-wine-runtime.outputs.tag }}
         run: |
-          gh release create "$TAG" dist/*.tar.gz dist/*.sha256 \
+          set -euo pipefail
+          archive=muplar-wine-runtime-macos-arm64-x86_64.tar.gz
+          sha256sum --check --strict "$archive.sha256"
+          gh release create "$TAG" "$archive" "$archive.sha256" \
             --target "$GITHUB_SHA" --title "Muplar $TAG" \
             --notes "Prebuilt macOS runtime from $GITHUB_SHA." \
             --prerelease --latest=false
 
   lockfile:
-    needs: build-wine-runtime
+    needs: publish
     if: inputs.create_pr
     permissions:
       contents: write
