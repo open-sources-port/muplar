@@ -151,22 +151,12 @@ jobs:
 
           echo "Building Wine target: wine_lib"
 
-          if ! cmake --build "${ROOT_DIR}/build" --target wine_lib --parallel 3 \
-              > "${ROOT_DIR}/logs/build-wine.log" 2>&1; then
-            echo "ERROR: Wine build failed."
-            echo ""
-            echo "===== Last 300 lines of Wine build log ====="
-            tail -n 300 "${ROOT_DIR}/logs/build-wine.log" || true
-            echo "===== End Wine build log ====="
-            exit 1
-          fi
+          cmake --build "${ROOT_DIR}/build" --target wine_lib --parallel 3 \
+            2>&1 | tee "${ROOT_DIR}/logs/build-wine.log"
 
           test -x "${ROOT_DIR}/build/wine-prefix/bin/wine" || {
             echo "ERROR: Wine build finished but wine binary was not found:"
             echo "  ${ROOT_DIR}/build/wine-prefix/bin/wine"
-            echo ""
-            echo "===== Last 300 lines of Wine build log ====="
-            tail -n 300 "${ROOT_DIR}/logs/build-wine.log" || true
             exit 1
           }
 
@@ -182,22 +172,12 @@ jobs:
 
           echo "Building DXMT target: dxmt_lib"
 
-          if ! cmake --build "${ROOT_DIR}/build" --target dxmt_lib --parallel 3 \
-              > "${ROOT_DIR}/logs/build-dxmt.log" 2>&1; then
-            echo "ERROR: DXMT build failed."
-            echo ""
-            echo "===== Last 300 lines of DXMT build log ====="
-            tail -n 300 "${ROOT_DIR}/logs/build-dxmt.log" || true
-            echo "===== End DXMT build log ====="
-            exit 1
-          fi
+          cmake --build "${ROOT_DIR}/build" --target dxmt_lib --parallel 3 \
+            2>&1 | tee "${ROOT_DIR}/logs/build-dxmt.log"
 
           test -f "${ROOT_DIR}/build/wine-prefix/lib/wine/x86_64-unix/winemetal.so" || {
             echo "ERROR: DXMT build finished but winemetal.so was not found:"
             echo "  ${ROOT_DIR}/build/wine-prefix/lib/wine/x86_64-unix/winemetal.so"
-            echo ""
-            echo "===== Last 300 lines of DXMT build log ====="
-            tail -n 300 "${ROOT_DIR}/logs/build-dxmt.log" || true
             exit 1
           }
 
