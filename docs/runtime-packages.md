@@ -167,3 +167,14 @@ from that directory. Run `python3 -B tools/test_runtimes.py` and
 Application tags such as `v0.2.0-dev.1`, `v0.2.0-beta.1` and `v0.2.0-rc.1`
 create pre-releases. A plain version such as `v0.2.0` creates a regular
 release. Publishing workflows fail if the GitHub release already exists.
+
+### Wine build dependencies
+
+The Wine workflow pins Intel Homebrew and its formula repository so Rosetta
+can install prebuilt packages. Native ARM64 CMake and Ninja use the runner's
+Homebrew. When upgrading dependencies or the runner image, update
+`WINE_BREW_REV` and `WINE_CORE_REV` together in `build-wine-runtime.yml`.
+Check that the selected macOS version has compatible Intel bottles for the
+listed packages and their dependencies, including Meson's Python. Changing
+either revision refreshes the download cache. The Intel installation step
+has a 30-minute limit to catch unexpected source builds.

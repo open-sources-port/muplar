@@ -26,6 +26,9 @@ jobs:
 
     env:
       DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
+      # Refresh these together after checking Intel bottle availability.
+      WINE_BREW_REV: 863696a47f8d9292cb25084b6f8228e003084101
+      WINE_CORE_REV: 140b1f71f26d9d045ed1965122f186ca78bcc32c
       HOMEBREW_ARM_PREFIX: /opt/homebrew
       HOMEBREW_X86_PREFIX: /usr/local
       HOMEBREW_NO_AUTO_UPDATE: "1"
@@ -54,14 +57,24 @@ jobs:
           sudo softwareupdate --install-rosetta --agree-to-license || true
           arch -x86_64 /usr/bin/true
 
+      - name: Cache Intel Homebrew downloads
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/wine-homebrew/downloads
+          key: wine-macos-15-x86_64-${{ env.WINE_BREW_REV }}-${{ env.WINE_CORE_REV }}
+
       - name: Prepare x86_64 Homebrew under Rosetta
+        timeout-minutes: 10
+        env:
+          HOMEBREW_NO_INSTALL_FROM_API: "1"
+          HOMEBREW_CACHE: ${{ runner.temp }}/wine-homebrew
         shell: bash
         run: |
           set -euo pipefail
 
           prefix="$HOMEBREW_X86_PREFIX"
-          # The runner extracts and installs files without sudo. Create writable
-          # Homebrew directories before extraction, leaving /usr/local itself alone.
+          # The runner checks out and installs files without sudo. Create writable
+          # Homebrew directories before checkout, leaving /usr/local itself alone.
           brew_dirs=(
             "$prefix"/{Homebrew,Cellar,Caskroom,Frameworks,bin,etc,include,lib,opt,sbin,share,var}
             "$prefix"/share/{zsh,zsh/site-functions,man,info,doc,aclocal}
@@ -77,92 +90,41 @@ jobs:
             fi
           done
 
-          if [ ! -x "$prefix/bin/brew" ]; then
-            echo "Installing x86_64 Homebrew into $prefix"
-            curl -fsSL https://github.com/Homebrew/brew/tarball/main | \
-              tar xz --strip-components 1 -C "$prefix/Homebrew"
-            ln -sf "$prefix/Homebrew/bin/brew" "$prefix/bin/brew"
-          fi
-
-          arch -x86_64 "$prefix/bin/brew" --prefix
+          # Use a matching local core tap so today's API cannot select newer,
+          # source-only Intel packages under Rosetta.
+          checkout_homebrew() {
+            local repo="$1" revision="$2" dest="$3"
+            git init -q -b main "$dest"
+            git -C "$dest" remote add origin "https://github.com/Homebrew/$repo.git"
+            git -C "$dest" fetch --depth=1 --no-tags origin "$revision"
+            git -C "$dest" checkout -q --detach FETCH_HEAD
+          }
+          checkout_homebrew brew "$WINE_BREW_REV" "$prefix/Homebrew"
+          checkout_homebrew homebrew-core "$WINE_CORE_REV" "$prefix/Homebrew/Library/Taps/homebrew/homebrew-core"
+          ln -sf "$prefix/Homebrew/bin/brew" "$prefix/bin/brew"
+          test "$(arch -x86_64 "$prefix/bin/brew" --prefix)" = "$prefix"
           arch -x86_64 "$prefix/bin/brew" --version
 
       - name: Install x86_64 Homebrew dependencies for Wine and DXMT
+        timeout-minutes: 30
         shell: bash
         env:
-          HOMEBREW_NO_PATH_SHADOW_CHECK: "1"
-          HOMEBREW_NO_ENV_HINTS: "1"
+          HOMEBREW_NO_INSTALL_FROM_API: "1"
+          HOMEBREW_CACHE: ${{ runner.temp }}/wine-homebrew
         run: |
           set -euo pipefail
+          brew_x86() { arch -x86_64 "$HOMEBREW_X86_PREFIX/bin/brew" "$@"; }
 
-          X86_BREW="${HOMEBREW_X86_PREFIX}/bin/brew"
+          # Resolve runner Python.framework link conflicts only for Meson's Python.
+          brew_x86 install --force-bottle --overwrite python@3.14
 
-          # GitHub runner may already have Python.framework symlinks in /usr/local/bin.
-          # They block x86_64 Homebrew python@3.14 link.
-          for f in \
-            idle3 idle3.14 \
-            pip3 pip3.14 \
-            pydoc3 pydoc3.14 \
-            python3 python3-config \
-            python3.14 python3.14-config
-          do
-            if [ -L "/usr/local/bin/$f" ]; then
-              target="$(readlink "/usr/local/bin/$f" || true)"
-              if [[ "$target" == *"/Library/Frameworks/Python.framework/Versions/3.14"* ]]; then
-                echo "Removing conflicting Python.framework symlink: /usr/local/bin/$f -> $target"
-                rm -f "/usr/local/bin/$f"
-              fi
-            fi
-          done
-
-          set +e
-          arch -x86_64 "$X86_BREW" install \
-            bison \
-            flex \
-            pkg-config \
-            mingw-w64 \
-            freetype \
-            gettext \
-            gnutls \
-            zlib \
-            bzip2 \
-            libpng \
-            sdl2 \
-            meson \
-            llvm llvm@15 \
-            vulkan-headers \
-            vulkan-loader \
-            molten-vk \
-            vulkan-tools
-          BREW_STATUS=$?
-          set -e
-
-          if [ "$BREW_STATUS" -ne 0 ]; then
-            echo "x86_64 brew install failed with status ${BREW_STATUS}."
-            echo "Trying known python@3.14 link fix, then retrying."
-
-            if arch -x86_64 "$X86_BREW" list python@3.14 >/dev/null 2>&1; then
-              arch -x86_64 "$X86_BREW" link --overwrite --force python@3.14 || true
-            fi
-
-            arch -x86_64 "$X86_BREW" install \
-              bison flex pkg-config mingw-w64 \
-              freetype gettext gnutls zlib \
-              bzip2 libpng sdl2 \
-              meson \
-              llvm llvm@15 \
-              vulkan-headers \
-              vulkan-loader \
-              molten-vk \
-              vulkan-tools
-          fi
-
-          arch -x86_64 "$X86_BREW" link --overwrite --force python@3.14 || true
-
-          arch -x86_64 "$X86_BREW" --prefix
-          arch -x86_64 "$X86_BREW" list --versions \
-            bison flex pkg-config mingw-w64 freetype gnutls zlib bzip2 \
-            libpng sdl2 meson llvm vulkan-loader molten-vk vulkan-tools
+          # Wine uses Apple Clang and MinGW. DXMT needs only LLVM 15.
+          formulae=(
+            bison flex pkgconf mingw-w64 freetype gettext gnutls zlib bzip2
+            libpng sdl2 meson llvm@15 vulkan-headers vulkan-loader molten-vk
+          )
+          brew_x86 install --force-bottle "${formulae[@]}"
+          brew_x86 list --versions "${formulae[@]}"
 
       - name: Install native ARM64 build tools
         run: |
