@@ -1,7 +1,11 @@
 {
   "schemaVersion": 1,
   "runtimes": {
-    "angle": null,
+    "angle": {
+      "tag": "angle-runtime-1.0.0",
+      "asset": "muplar-angle-runtime-macos-arm64.tar.gz",
+      "sha256": "7ed481e33105f21ec54500806eb7bdfbb5551507db963e794c044672bc82a624"
+    },
     "elfuse": null,
     "wayland": null,
     "wine": {
