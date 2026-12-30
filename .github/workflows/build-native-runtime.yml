@@ -5,16 +5,12 @@ on:
       component:
         description: Native library
         type: choice
-        options: [angle, elfuse, wayland]
+        options: [elfuse, angle, wayland]
         required: true
       version:
         description: 'Package version, e.g. 1.0.0'
         required: true
         type: string
-      publish:
-        description: Publish a versioned GitHub pre-release
-        type: boolean
-        default: false
       create_pr:
         description: Open a lockfile PR after publication
         type: boolean
@@ -79,7 +75,6 @@ jobs:
           if-no-files-found: error
 
       - name: Publish pre-release
-        if: inputs.publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -90,7 +85,7 @@ jobs:
 
   lockfile:
     needs: package
-    if: inputs.publish && inputs.create_pr
+    if: inputs.create_pr
     permissions:
       contents: write
       pull-requests: write

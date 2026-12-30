@@ -137,10 +137,9 @@ An organization policy may control it. The workflow uses the built-in token
 and leaves approval and merging to a maintainer.
 
 1. For ANGLE, elfuse or Wayland, run **Build native macOS runtime**, select
-   the component and enter a version such as `1.0.0`. Enable **Publish a
-   versioned GitHub pre-release**. Leaving publication off produces only a
-   workflow artifact. For Wine or JDK, run the component's dedicated build
-   workflow with the version. Those workflows always publish.
+   the component and enter a version such as `1.0.0`. For Wine or JDK, run
+   the component's dedicated build workflow with the version. All three
+   workflows publish a versioned GitHub pre-release after packaging succeeds.
 2. Leave **Open a lockfile PR after publication** checked. Once publication
    succeeds, the workflow compares the uploaded SHA-256 file with GitHub's
    archive digest and opens a PR against the default branch. Only the selected
