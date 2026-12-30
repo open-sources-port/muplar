@@ -56,6 +56,7 @@ jobs:
         working-directory: dist
         env:
           GH_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
+          TOKEN_SOURCE: ${{ secrets.RELEASE_TOKEN && 'RELEASE_TOKEN' || 'GITHUB_TOKEN' }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ steps.recover.outputs.tag }}
           SHA: ${{ steps.recover.outputs.sha }}
@@ -64,7 +65,8 @@ jobs:
           BUILD_RUN: ${{ inputs.run_id }}
         run: |
           set -euo pipefail
-          # --target only creates missing tags. Never publish against a different commit.
+          echo "Publishing $TAG using $TOKEN_SOURCE"
+          tag_args=(--target "$SHA")
           ref=$(gh api "repos/$GH_REPO/git/matching-refs/tags/$TAG" \
             --jq ".[] | select(.ref == \"refs/tags/$TAG\") | .ref")
           if [[ -n "$ref" ]]; then
@@ -73,12 +75,28 @@ jobs:
               echo "::error::Existing tag $TAG does not match the build commit $SHA"
               exit 1
             fi
+            echo "Verified existing tag $TAG at $SHA"
+            tag_args=(--verify-tag)
           fi
           assets=("$ARCHIVE" "$ARCHIVE.sha256")
           if [[ -f "$COMPONENT.lock.json" ]]; then
             assets+=("$COMPONENT.lock.json")
           fi
-          gh release create "$TAG" "${assets[@]}" --target "$SHA" \
+          # Some repositories require a maintainer to create the release first.
+          release=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" |
+            jq -cs --arg tag "$TAG" '[.[][] | select(.tag_name == $tag)]')
+          if [[ "$release" != '[]' ]]; then
+            if [[ -z "$ref" ]] || ! jq -e 'length == 1 and (.[0] |
+              .prerelease == true and .draft == false and .immutable != true and .assets == [])' \
+              <<< "$release" >/dev/null; then
+              echo "::error::Recovery requires one empty, published, mutable pre-release on the verified tag."
+              exit 1
+            fi
+            echo "Uploading to existing empty pre-release $TAG"
+            gh release upload "$TAG" "${assets[@]}"
+            exit 0
+          fi
+          gh release create "$TAG" "${assets[@]}" "${tag_args[@]}" \
             --title "Muplar $TAG" --prerelease --latest=false \
             --notes "Prebuilt macOS runtime from $SHA (Actions run $BUILD_RUN)."
 

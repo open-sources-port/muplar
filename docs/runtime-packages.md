@@ -185,7 +185,15 @@ Leave the lockfile PR enabled only if GitHub Actions may open PRs.
 The source must be a completed manual build on the default branch with an
 unexpired artifact. A failed publication is fine. The Ubuntu runner downloads
 the artifact, checks the files and SHA-256, and publishes a pre-release at the
-source commit. It does not rebuild or overwrite a published release.
+source commit. It never rebuilds or replaces existing assets.
+
+If release creation returns HTTP 403 even after you push the correct tag,
+a maintainer can publish an empty pre-release on that exact tag in GitHub.
+Use this option only if published releases are mutable. Start a new
+**Publish existing runtime** run from the updated default branch. It verifies
+the tag against the build commit and uploads the files directly from Ubuntu.
+It refuses drafts, stable releases, immutable releases and releases that
+already have attached assets. Asset uploads still require write access.
 
 Wine and JDK artifact names omit the version, so confirm the original version
 in the build log. For JDK, check that the original Java major still matches
