@@ -6,7 +6,11 @@
       "asset": "muplar-angle-runtime-macos-arm64.tar.gz",
       "sha256": "7ed481e33105f21ec54500806eb7bdfbb5551507db963e794c044672bc82a624"
     },
-    "elfuse": null,
+    "elfuse": {
+      "tag": "elfuse-runtime-1.0.0",
+      "asset": "muplar-elfuse-runtime-macos-arm64.tar.gz",
+      "sha256": "d85ee18810d1149ed1b360dad01eb8e2837a354b60cc301cb3a9d863f25a25df"
+    },
     "wayland": {
       "tag": "wayland-runtime-1.0.0",
       "asset": "muplar-wayland-runtime-macos-arm64.tar.gz",
